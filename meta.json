@@ -1,0 +1,28 @@
+{
+	"$schema": "https://dl.viam.dev/module.schema.json",
+	"module_id": "njooma:receptionbot-web",
+	"visibility": "public_unlisted",
+	"url": "",
+	"description": "receptionbot-web app",
+	"models": [
+		{
+			"api": "rdk:component:generic",
+			"model": "njooma:receptionbot-web:webapp"
+		}
+	],
+	"applications": [
+		{
+			"name": "receptionbot-web",
+			"type": "single_machine",
+			"entrypoint": "dist/index.html"
+		}
+	],
+	"entrypoint": "bin/receptionbot-web",
+	"first_run": "",
+	"build": {
+		"build": "make module.tar.gz",
+		"setup": "make setup",
+		"path": "module.tar.gz",
+		"arch": ["linux/amd64", "linux/arm64", "darwin/arm64"]
+	}
+}
