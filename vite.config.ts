@@ -20,5 +20,10 @@ export default defineConfig({
 			router: { type: 'hash' },
 			output: { bundleStrategy: 'inline' }
 		})
-	]
+	],
+	build: {
+		// With the inline bundle, CSS lives in index.html but emitted files land in _app/immutable/assets,
+		// so relative font URLs would 404. Inline the woff2 fonts (every current browser uses them).
+		assetsInlineLimit: (file) => (file.endsWith('.woff2') ? true : undefined)
+	}
 });

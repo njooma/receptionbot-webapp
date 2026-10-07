@@ -1,1 +1,35 @@
 @import 'tailwindcss';
+@import '@fontsource/rock-salt';
+@import '@fontsource/kode-mono/700.css';
+
+@theme {
+	--font-marker: 'Rock Salt', cursive;
+	--font-mono: 'Kode Mono', monospace;
+
+	--animate-flicker: flicker 6s linear infinite;
+
+	/* Neon sign: dark (unlit tube) most of the time, sputtering on briefly each cycle */
+	@keyframes flicker {
+		0%,
+		40%,
+		42%,
+		44%,
+		60%,
+		80%,
+		81.5%,
+		100% {
+			opacity: 0.1;
+		}
+		41%,
+		43% {
+			opacity: 0.8;
+		}
+		45%,
+		59% {
+			opacity: 1;
+		}
+		81% {
+			opacity: 0.7;
+		}
+	}
+}
