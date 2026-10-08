@@ -120,6 +120,18 @@ http://<machine-ip>:8888
 
 The port defaults to 8888 and can be configured via the `port` attribute in your component's config.
 
+### Slack
+
+The component must be named `receptionbot` (see `RESOURCE_NAME` in `src/lib/receptionbot.ts`): the frontend calls its DoCommand to list Slack users and to DM a host when their guest arrives. The bot token stays in the machine config and is never sent to the browser.
+
+Create a Slack app with the `users:read` and `chat:write` bot scopes, install it to your workspace, and add its bot token to the component config:
+
+```json
+{
+	"slack_bot_token": "xoxb-..."
+}
+```
+
 ### Offline mode (no internet)
 
 To use the local server without internet, viam-server needs an HTTP signaling endpoint. Add this to your machine's network config on app.viam.com (Raw JSON):

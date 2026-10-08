@@ -1,8 +1,34 @@
+import type { AccessToken, Credential } from '@viamrobotics/sdk';
 import { getCookie, setCookie } from 'typescript-cookie';
 
 const DEFAULT_HOST = 'default-host';
 
-export function getHostAndCredentials() {
+export interface HostAndCredentials {
+	host: string;
+	credentials: Credential;
+	machineId: string | null;
+}
+
+export interface MultiMachineCredentials {
+	accessToken: string;
+	credentials: AccessToken;
+}
+
+/** Shape of the per-machine cookie set by Viam Apps. */
+interface MachineCookie {
+	apiKey?: { id?: string; key?: string };
+	hostname?: string;
+	machineId?: string;
+}
+
+/** Shape of the cookie written by `saveHostInfo`. */
+interface SavedHostCookie {
+	host?: string;
+	id?: string;
+	key?: string;
+}
+
+export function getHostAndCredentials(): HostAndCredentials {
 	const host = getCookie('host');
 	const apiKeyId = getCookie('api-key-id');
 	const apiKeySecret = getCookie('api-key');
@@ -24,7 +50,7 @@ export function getHostAndCredentials() {
 		const cookieData = getCookie(machineCookieKey);
 		if (cookieData) {
 			try {
-				const parsed = JSON.parse(cookieData);
+				const parsed: MachineCookie = JSON.parse(cookieData);
 				const id = parsed?.apiKey?.id;
 				const key = parsed?.apiKey?.key;
 				const h = parsed?.hostname;
@@ -45,7 +71,11 @@ export function getHostAndCredentials() {
 	const savedInputCookie = getCookie(DEFAULT_HOST);
 	if (savedInputCookie) {
 		try {
-			const { host, id: apiKeyId, key: apiKeySecret } = JSON.parse(savedInputCookie);
+			const {
+				host,
+				id: apiKeyId,
+				key: apiKeySecret
+			}: SavedHostCookie = JSON.parse(savedInputCookie);
 			if (host && apiKeyId && apiKeySecret) {
 				return {
 					host,
@@ -65,17 +95,17 @@ export function getHostAndCredentials() {
 	};
 }
 
-export function saveHostInfo(host, id, key) {
+export function saveHostInfo(host: string, id: string, key: string): void {
 	setCookie(DEFAULT_HOST, JSON.stringify({ host, key, id }));
 }
 
-export function getMultiMachineCredentials() {
+export function getMultiMachineCredentials(): MultiMachineCredentials {
 	const userTokenRaw = getCookie('userToken');
 	if (!userTokenRaw) {
 		return { accessToken: '', credentials: { type: 'access-token', payload: '' } };
 	}
 	try {
-		const { access_token } = JSON.parse(userTokenRaw);
+		const { access_token }: { access_token: string } = JSON.parse(userTokenRaw);
 		return {
 			accessToken: access_token,
 			credentials: { type: 'access-token', payload: access_token }

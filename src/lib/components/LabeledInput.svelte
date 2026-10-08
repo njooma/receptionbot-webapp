@@ -1,14 +1,13 @@
 <script lang="ts">
-	import type { HTMLInputTypeAttribute } from 'svelte/elements';
+	import type { HTMLInputAttributes } from 'svelte/elements';
 
-	interface Props {
+	interface Props extends Omit<HTMLInputAttributes, 'id' | 'class'> {
 		label: string;
-		type?: HTMLInputTypeAttribute;
-		placeholder?: string;
 		helpText?: string;
+		value?: string;
 	}
 
-	const { label, type = 'text', placeholder, helpText }: Props = $props();
+	let { label, type = 'text', helpText, value = $bindable(''), ...rest }: Props = $props();
 	const uid = $props.id();
 </script>
 
@@ -18,9 +17,10 @@
 >
 	{label}
 	<input
+		{...rest}
 		id="{uid}-input"
 		{type}
-		{placeholder}
+		bind:value
 		class="border-b border-gray-400 focus:border-white focus:outline-none"
 	/>
 	{#if helpText}
