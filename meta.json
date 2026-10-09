@@ -2,7 +2,7 @@
 	"$schema": "https://dl.viam.dev/module.schema.json",
 	"module_id": "njooma:receptionbot-web",
 	"visibility": "public_unlisted",
-	"url": "",
+	"url": "https://github.com/njooma/receptionbot-webapp",
 	"description": "receptionbot-web app",
 	"models": [
 		{
@@ -14,7 +14,8 @@
 		{
 			"name": "receptionbot-web",
 			"type": "single_machine",
-			"entrypoint": "dist/index.html"
+			"entrypoint": "dist/index.html",
+			"fragmentIds": ["a7b3088e-9f20-4014-ab0a-03f4248bc341"]
 		}
 	],
 	"entrypoint": "bin/receptionbot-web",
