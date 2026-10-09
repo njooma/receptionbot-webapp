@@ -3,6 +3,7 @@
 	import FlickerText from '#lib/components/FlickerText.svelte';
 	import HostPicker from '#lib/components/HostPicker.svelte';
 	import LabeledInput from '#lib/components/LabeledInput.svelte';
+	import { enqueueNameTag } from '#lib/drawbot.ts';
 	import { listSlackUsers, notifyHost, type SlackUser } from '#lib/receptionbot.ts';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -27,6 +28,7 @@
 		submitError = undefined;
 		try {
 			await notifyHost(host.id, guestName.trim());
+			await enqueueNameTag(guestName);
 			status = 'sent';
 			await goto(resolve('/portrait'), {
 				state: { guest: guestName, host: host.real_name || host.name },

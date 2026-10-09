@@ -47,7 +47,8 @@ setup:
 	npm ci
 
 clean:
-	rm -rf bin module.tar.gz
+	rm -rf dist bin module.tar.gz
 
 $(ENTRYPOINT): package-lock.json vite.config.ts
+	npm ci
 	npm run build

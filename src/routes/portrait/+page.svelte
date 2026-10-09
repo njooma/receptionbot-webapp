@@ -3,7 +3,7 @@
 	import CameraFeed from '#lib/components/CameraFeed.svelte';
 	import FaceGuide from '#lib/components/FaceGuide.svelte';
 	import FlickerText from '#lib/components/FlickerText.svelte';
-	import { latestImage, capturePhoto as robotCapturePhoto } from '#lib/portraitcam.ts';
+	import { enqueuePortrait, latestImage, capturePhoto as robotCapturePhoto } from '#lib/drawbot.ts';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 
@@ -42,7 +42,9 @@
 	}
 
 	async function drawPortrait(): Promise<void> {
-		// TODO: Send doCommand to enqueue the portrait
+		if (capturedImage) {
+			await enqueuePortrait(page.state.guest);
+		}
 	}
 </script>
 
