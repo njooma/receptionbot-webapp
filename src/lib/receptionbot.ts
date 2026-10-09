@@ -1,11 +1,11 @@
-import { createRobotClient, GenericComponentClient, type RobotClient } from '@viamrobotics/sdk';
-import { getHostAndCredentials } from './auth';
+import { GenericComponentClient } from '@viamrobotics/sdk';
+import { getMachine } from './machine';
 
 /**
  * Name of the `njooma:receptionbot-web:webapp` component in the machine config.
  * Slack calls go through its DoCommand so the bot token stays on the machine.
  */
-export const RESOURCE_NAME = 'webapp';
+const RESOURCE_NAME = 'webapp';
 
 export interface SlackUser {
 	id: string;
@@ -15,20 +15,8 @@ export interface SlackUser {
 	image: string;
 }
 
-let machine: Promise<RobotClient> | undefined;
-
 async function receptionbot(): Promise<GenericComponentClient> {
-	const { host, credentials } = getHostAndCredentials();
-	machine ??= createRobotClient({
-		host,
-		credentials,
-		signalingAddress: 'https://app.viam.com'
-	}).catch((err) => {
-		machine = undefined; // allow a later retry
-		throw err;
-	});
-	const client = await machine;
-	return new GenericComponentClient(client, RESOURCE_NAME);
+	return new GenericComponentClient(await getMachine(), RESOURCE_NAME);
 }
 
 export async function listSlackUsers(): Promise<SlackUser[]> {

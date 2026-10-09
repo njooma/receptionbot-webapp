@@ -4,6 +4,8 @@
 	import HostPicker from '#lib/components/HostPicker.svelte';
 	import LabeledInput from '#lib/components/LabeledInput.svelte';
 	import { listSlackUsers, notifyHost, type SlackUser } from '#lib/receptionbot.ts';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 
 	let users = $state<SlackUser[]>([]);
 	let usersError = $state<string>();
@@ -26,6 +28,10 @@
 		try {
 			await notifyHost(host.id, guestName.trim());
 			status = 'sent';
+			await goto(resolve('/portrait'), {
+				state: { guest: guestName, host: host.real_name || host.name },
+				persistState: true
+			});
 		} catch (err) {
 			status = 'error';
 			submitError = `Couldn't notify your host: ${(err as Error).message}`;
@@ -33,8 +39,9 @@
 	}
 </script>
 
-<main class="h-screen w-screen bg-black">
-	<section class="m-auto w-3xl pt-6">
+<main class="m-auto grid min-h-dvh w-3xl grid-rows-[1fr_auto_1fr]">
+	<!-- Equal 1fr rows above and below keep the heading and form centred on screen. -->
+	<div class="row-start-2">
 		<FlickerText text="Welcome" size="lg" />
 		{#if status === 'sent'}
 			<p class="pt-6 font-mono text-lg text-white" role="status">
@@ -63,5 +70,10 @@
 				{/if}
 			</form>
 		{/if}
-	</section>
+	</div>
+	{#if status !== 'sent'}
+		<a href={resolve('/portrait')} class="row-start-3 mb-4 self-end">
+			<Button variant="outline">Draw a portrait</Button>
+		</a>
+	{/if}
 </main>

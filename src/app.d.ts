@@ -5,7 +5,10 @@ declare global {
 		// interface Error {}
 		// interface Locals {}
 		// interface PageData {}
-		// interface PageState {}
+		interface PageState {
+			guest?: string;
+			host?: string;
+		}
 		// interface Platform {}
 	}
 }
