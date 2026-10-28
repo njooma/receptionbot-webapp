@@ -14,6 +14,34 @@
 	let host = $state<SlackUser>();
 	let status = $state<'idle' | 'sending' | 'sent' | 'error'>('idle');
 	let submitError = $state<string>();
+	let hostQuery = $state('');
+	let lastActivity = $state(Date.now());
+
+	const IDLE_TIMEOUT_MS = 60_000;
+	const hasInput = $derived(!!guestName || !!hostQuery || !!host);
+
+	// Once anything has been entered, clear the form after a minute without
+	// interaction so a half-finished check-in isn't left for the next guest.
+	$effect(() => {
+		void lastActivity;
+		if (!hasInput || status === 'sending') return;
+		const timeout = setTimeout(clearForm, IDLE_TIMEOUT_MS);
+		return () => clearTimeout(timeout);
+	});
+
+	function clearForm(): void {
+		guestName = '';
+		hostQuery = '';
+		host = undefined;
+		status = 'idle';
+		submitError = undefined;
+		// Dismiss any on-screen keyboard left open by a focused input.
+		if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+	}
+
+	function onActivity(): void {
+		lastActivity = Date.now();
+	}
 
 	$effect(() => {
 		listSlackUsers()
@@ -41,6 +69,13 @@
 	}
 </script>
 
+<svelte:window
+	onpointerdown={onActivity}
+	onkeydown={onActivity}
+	onmousemove={onActivity}
+	oninput={onActivity}
+/>
+
 <main class="m-auto grid min-h-dvh w-3xl grid-rows-[1fr_auto_1fr]">
 	<!-- Equal 1fr rows above and below keep the heading and form centred on screen. -->
 	<div class="row-start-2">
@@ -56,6 +91,7 @@
 					label="Who are you here to see?"
 					placeholder="Start typing a name"
 					{users}
+					bind:query={hostQuery}
 					onselect={(user) => (host = user)}
 					disabled={!!usersError}
 					helpText={usersError}

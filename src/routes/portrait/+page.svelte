@@ -4,11 +4,17 @@
 	import FaceGuide from '#lib/components/FaceGuide.svelte';
 	import FlickerText from '#lib/components/FlickerText.svelte';
 	import { enqueuePortrait, latestImage, capturePhoto as robotCapturePhoto } from '#lib/drawbot.ts';
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 
+	const IDLE_TIMEOUT_MS = 60_000;
+
 	const host = $derived(page.state.host || 'your host');
+	let lastActivity = $state(Date.now());
 	let isCapturing = $state(false);
+	let isEnqueuing = $state(false);
+	let enqueueError = $state<string>();
 	let timeRemaining = $state(3);
 	let capturedImage = $state<Uint8Array>();
 	const capturedImageUrl = $derived(
@@ -39,14 +45,54 @@
 
 	function retake(): void {
 		capturedImage = undefined;
+		enqueueError = undefined;
 	}
 
 	async function drawPortrait(): Promise<void> {
 		if (capturedImage) {
-			await enqueuePortrait(page.state.guest);
+			isEnqueuing = true;
+			enqueueError = undefined;
+			try {
+				await enqueuePortrait(page.state.guest);
+			} catch (err) {
+				// Stay on the page so the guest can see the error and try again.
+				enqueueError = `Couldn't queue your portrait: ${(err as Error).message}`;
+				return;
+			} finally {
+				isEnqueuing = false;
+			}
+		}
+		await goto(resolve('/'));
+	}
+
+	// After a minute without interaction, approve any captured photo and hand the
+	// kiosk back to the check-in page for the next guest. The timer restarts on
+	// any activity (or a new error), and is paused while a photo is being taken
+	// or a portrait is being queued.
+	$effect(() => {
+		void lastActivity;
+		void enqueueError;
+		if (isCapturing || isEnqueuing) return;
+		const timeout = setTimeout(() => void onIdle(), IDLE_TIMEOUT_MS);
+		return () => clearTimeout(timeout);
+	});
+
+	async function onIdle(): Promise<void> {
+		// If queueing already failed, leave the error up for one idle period, then
+		// reset for the next guest rather than retrying indefinitely.
+		if (enqueueError) {
+			await goto(resolve('/'));
+		} else {
+			await drawPortrait();
 		}
 	}
+
+	function onActivity(): void {
+		lastActivity = Date.now();
+	}
 </script>
+
+<svelte:window onpointerdown={onActivity} onkeydown={onActivity} onmousemove={onActivity} />
 
 <main class="m-auto flex min-h-dvh w-3xl flex-col pt-6">
 	{#if page.state.guest && page.state.host}
@@ -60,7 +106,7 @@
 	<section class="m-auto mt-6 flex flex-col gap-4 border-4 border-double border-green-500 p-6">
 		<div>
 			<h1 class="text-2xl">
-				Would you like <strong class="font-mono">a portrait</strong>?
+				Would you like a <strong class="font-mono">portrait</strong>?
 			</h1>
 			<p>The robot can draw a portrait of you, ready to pick up at the end of your visit.</p>
 		</div>
@@ -68,9 +114,15 @@
 			{#if capturedImageUrl}
 				<img src={capturedImageUrl} alt="Your captured portrait" class="-scale-x-100 transform" />
 				<div class="mt-2 flex flex-row gap-2">
-					<Button variant="secondary" onclick={() => retake()}>Retake</Button>
-					<Button variant="primary" onclick={() => drawPortrait()}>Looks good!</Button>
+					<Button variant="secondary" disabled={isEnqueuing} onclick={() => retake()}>Retake</Button
+					>
+					<Button variant="primary" disabled={isEnqueuing} onclick={() => drawPortrait()}
+						>Looks good!</Button
+					>
 				</div>
+				{#if enqueueError}
+					<p class="mt-2 font-mono text-sm text-red-400" role="alert">{enqueueError}</p>
+				{/if}
 			{:else}
 				<CameraFeed name="webcam" label="Live preview of your portrait" mirror>
 					<FaceGuide />
@@ -86,9 +138,7 @@
 			{/if}
 		</div>
 	</section>
-	{#if !page.state.guest || !page.state.host}
-		<a href={resolve('/')} class="mt-auto mb-4">
-			<Button variant="outline">Check in</Button>
-		</a>
-	{/if}
+	<a href={resolve('/')} class="mt-auto mb-4">
+		<Button variant="outline">Check in</Button>
+	</a>
 </main>

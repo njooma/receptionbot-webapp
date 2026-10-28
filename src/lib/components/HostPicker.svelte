@@ -9,15 +9,23 @@
 		placeholder?: string;
 		helpText?: string;
 		disabled?: boolean;
+		query?: string;
 	}
 
-	const { label, users, onselect, placeholder, helpText, disabled }: Props = $props();
+	let {
+		label,
+		users,
+		onselect,
+		placeholder,
+		helpText,
+		disabled,
+		query = $bindable('')
+	}: Props = $props();
 
 	const uid = $props.id();
 	const listId = `${uid}-listbox`;
 	const MAX_RESULTS = 8;
 
-	let query = $state('');
 	let open = $state(false);
 	let activeIndex = $state(-1);
 
