@@ -32,7 +32,7 @@
 	<span class={['font-mono font-black text-green-500', bSize]}>{text}</span>
 	<span
 		class={[
-			'font-marker text-pink-300 uppercase [text-shadow:0_0_0.1em_var(--color-pink-200),0_0_0.3em_var(--color-pink-500),0_0_0.6em_var(--color-pink-600),0_0_1.2em_var(--color-pink-700),0_0_2.4em_var(--color-pink-700)] motion-safe:animate-flicker',
+			'text-center font-marker text-pink-300 uppercase [text-shadow:0_0_0.1em_var(--color-pink-200),0_0_0.3em_var(--color-pink-500),0_0_0.6em_var(--color-pink-600),0_0_1.2em_var(--color-pink-700),0_0_2.4em_var(--color-pink-700)] motion-safe:animate-flicker',
 			oSize
 		]}
 	>

@@ -23,7 +23,7 @@ update:
 	go get github.com/erh/vmodutils@latest
 	go mod tidy
 
-test:
+test: $(ENTRYPOINT)
 	go test ./...
 
 module.tar.gz: meta.json $(MODULE_BINARY) $(ENTRYPOINT)
