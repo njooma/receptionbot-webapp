@@ -57,3 +57,30 @@ export async function enqueuePortrait(name?: string): Promise<QueuedJob> {
 		enqueue_portrait: trimmed ? { name: trimmed } : {}
 	})) as unknown as QueuedJob;
 }
+
+/** A job as summarised by the queue's `status` command. */
+export interface JobSummary {
+	job_id: string;
+	kind: 'portrait' | 'name_tag';
+	name?: string;
+	state: 'queued' | 'active' | 'paused' | 'done' | 'failed' | 'canceled';
+	created_at: string;
+	finished_at?: string;
+	error?: string;
+	/** Portraits only: how many strokes are drawn so far, out of the total. */
+	polylines_done?: number;
+	polylines_total?: number;
+}
+
+export interface QueueStatus {
+	/** The job being drawn right now, if any. */
+	active: JobSummary | null;
+	/** Jobs still to draw, in the order they'll run. */
+	waiting: JobSummary[];
+	finished: JobSummary[];
+}
+
+export async function queueStatus(): Promise<QueueStatus> {
+	const client = await queueBot();
+	return (await client.doCommand({ status: {} })) as unknown as QueueStatus;
+}

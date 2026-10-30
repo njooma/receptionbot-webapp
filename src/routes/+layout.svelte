@@ -2,6 +2,7 @@
 	import favicon from '#lib/assets/favicon.svg';
 	import Button from '#lib/components/Button.svelte';
 	import FlickerText from '#lib/components/FlickerText.svelte';
+	import InfoModal from '#lib/components/InfoModal.svelte';
 	import { getMachine } from '#lib/machine.ts';
 	import { MachineConnectionEvent } from '@viamrobotics/sdk';
 	import type { LayoutProps } from './$types';
@@ -59,3 +60,5 @@
 		<Button variant="primary" onclick={() => connect()}>Retry</Button>
 	</div>
 {/if}
+
+<InfoModal connectionStatus={machineStatus} />
