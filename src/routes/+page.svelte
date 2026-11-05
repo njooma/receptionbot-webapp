@@ -101,7 +101,7 @@
 					variant="primary"
 					disabled={!host || !guestName.trim() || status === 'sending'}
 				>
-					{status === 'sending' ? 'Notifying…' : 'Let them know'}
+					{status === 'sending' ? 'Checking in…' : 'Check in'}
 				</Button>
 				{#if submitError}
 					<p class="font-mono text-sm text-red-400" role="alert">{submitError}</p>
