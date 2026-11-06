@@ -25,8 +25,8 @@ type slackUser struct {
 	Image       string
 }
 
-func (u slackUser) toMap() map[string]interface{} {
-	return map[string]interface{}{
+func (u slackUser) toMap() map[string]any {
+	return map[string]any{
 		"id":           u.ID,
 		"name":         u.Name,
 		"real_name":    u.RealName,
@@ -50,7 +50,7 @@ func newSlackClient(token string) *slackClient {
 }
 
 // call POSTs a form-encoded request to a Slack Web API method and decodes the response into out.
-func (c *slackClient) call(ctx context.Context, method string, params url.Values, out interface{}) error {
+func (c *slackClient) call(ctx context.Context, method string, params url.Values, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+method, strings.NewReader(params.Encode()))
 	if err != nil {
 		return err

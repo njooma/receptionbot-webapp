@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/erh/vmodutils"
@@ -27,6 +29,8 @@ var Model = resource.NewModel("njooma", "receptionbot-web", "webapp")
 type Config struct {
 	Port          *int   `json:"port,omitempty"`
 	SlackBotToken string `json:"slack_bot_token"`
+	// DBPath overrides where the SQLite database lives; defaults to $VIAM_MODULE_DATA/receptionbot.db.
+	DBPath string `json:"db_path,omitempty"`
 }
 
 func (c *Config) Validate(path string) ([]string, []string, error) {
@@ -44,7 +48,7 @@ func init() {
 	)
 }
 
-func NewServer(_ context.Context, _ resource.Dependencies, rawConf resource.Config, logger logging.Logger) (resource.Resource, error) {
+func NewServer(ctx context.Context, _ resource.Dependencies, rawConf resource.Config, logger logging.Logger) (resource.Resource, error) {
 	conf, err := resource.NativeConfig[*Config](rawConf)
 	if err != nil {
 		return nil, err
@@ -60,15 +64,30 @@ func NewServer(_ context.Context, _ resource.Dependencies, rawConf resource.Conf
 		port = *conf.Port
 	}
 
+	dbPath := conf.DBPath
+	if dbPath == "" {
+		dataDir := os.Getenv("VIAM_MODULE_DATA")
+		if dataDir == "" {
+			logger.Warn("VIAM_MODULE_DATA is not set; storing database in the working directory")
+		}
+		dbPath = filepath.Join(dataDir, "receptionbot.db")
+	}
+	st, err := openStore(ctx, dbPath)
+	if err != nil {
+		return nil, fmt.Errorf("opening database %s: %w", dbPath, err)
+	}
+
 	isLocalCookie := &http.Cookie{Name: "is_local", Value: "true"}
 	m, err := vmodutils.NewWebModuleWithCookies(rawConf.ResourceName(), fs, logger, []*http.Cookie{isLocalCookie})
 	if err != nil {
+		st.Close()
 		return nil, err
 	}
 	if err := m.Start(port); err != nil {
+		st.Close()
 		return nil, err
 	}
-	return &server{Resource: m, slack: newSlackClient(conf.SlackBotToken)}, nil
+	return &server{Resource: m, slack: newSlackClient(conf.SlackBotToken), store: st}, nil
 }
 
 // server wraps the static web module and adds DoCommands the frontend uses to reach Slack,
@@ -76,6 +95,11 @@ func NewServer(_ context.Context, _ resource.Dependencies, rawConf resource.Conf
 type server struct {
 	resource.Resource
 	slack *slackClient
+	store *store
+}
+
+func (s *server) Close(ctx context.Context) error {
+	return errors.Join(s.Resource.Close(ctx), s.store.Close())
 }
 
 func (s *server) DoCommand(ctx context.Context, cmd map[string]any) (map[string]any, error) {
