@@ -18,6 +18,10 @@
 	let lastActivity = $state(Date.now());
 
 	const IDLE_TIMEOUT_MS = 60_000;
+	const SETUP_REMINDER_TIMEOUT_MS = 5 * 60_000;
+
+	let setupReminder = $state<HTMLDialogElement>();
+	let setupReminderOpen = $state(false);
 	const hasInput = $derived(!!guestName || !!hostQuery || !!host);
 
 	// Once anything has been entered, clear the form after a minute without
@@ -28,6 +32,21 @@
 		const timeout = setTimeout(clearForm, IDLE_TIMEOUT_MS);
 		return () => clearTimeout(timeout);
 	});
+
+	// After five minutes without interaction, remind staff to reset the drawing
+	// station. The timer restarts on any activity and is paused while the
+	// reminder is showing, so it reappears five minutes after being dismissed.
+	$effect(() => {
+		void lastActivity;
+		if (setupReminderOpen) return;
+		const timeout = setTimeout(showSetupReminder, SETUP_REMINDER_TIMEOUT_MS);
+		return () => clearTimeout(timeout);
+	});
+
+	function showSetupReminder(): void {
+		setupReminder?.showModal();
+		setupReminderOpen = true;
+	}
 
 	function clearForm(): void {
 		guestName = '';
@@ -115,3 +134,20 @@
 		</a>
 	{/if}
 </main>
+
+<dialog
+	bind:this={setupReminder}
+	class="m-auto w-full max-w-lg border-4 border-double border-green-500 bg-black p-0 font-mono text-gray-300 backdrop:bg-black/70"
+	onclose={() => {
+		setupReminderOpen = false;
+		onActivity();
+	}}
+>
+	<div class="flex flex-col gap-6 p-6">
+		<p class="text-lg text-white" role="alert">
+			Please ensure the nametag and portrait card are in the correct spots, and that the pen is
+			uncapped.
+		</p>
+		<Button variant="primary" onclick={() => setupReminder?.close()}>OK</Button>
+	</div>
+</dialog>
