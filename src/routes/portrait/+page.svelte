@@ -108,7 +108,7 @@
 			<h1 class="text-2xl">
 				Would you like a <strong class="font-mono">portrait</strong>?
 			</h1>
-			<p>The robot can draw a portrait of you, ready to pick up at the end of your visit.</p>
+			<p>The robot can draw a portrait of you, ready to pick up in about 2 minutes.</p>
 		</div>
 		<div>
 			{#if capturedImageUrl}
@@ -135,6 +135,9 @@
 				<Button class="mt-2" variant="primary" disabled={isCapturing} onclick={() => capturePhoto()}
 					>Take photo</Button
 				>
+				<div class="mt-2 text-center text-gray-300">
+					You will get a <span class="font-mono text-green-500">3 second</span> countdown
+				</div>
 			{/if}
 		</div>
 	</section>
