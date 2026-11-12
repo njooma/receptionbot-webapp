@@ -5,6 +5,7 @@ go 1.26.0
 require (
 	github.com/erh/vmodutils v0.4.6
 	go.viam.com/rdk v1.11.2
+	google.golang.org/protobuf v1.36.11
 	modernc.org/sqlite v1.61.0
 )
 
@@ -215,7 +216,6 @@ require (
 	google.golang.org/genproto/googleapis/api v0.0.0-20260803160001-6ac0973c030d // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260803160001-6ac0973c030d // indirect
 	google.golang.org/grpc v1.83.2 // indirect
-	google.golang.org/protobuf v1.36.11 // indirect
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 	gorgonia.org/tensor v0.9.24 // indirect

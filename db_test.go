@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -18,8 +19,6 @@ func newTestStore(t *testing.T) *store {
 	return s
 }
 
-func strPtr(s string) *string { return &s }
-
 func TestStoreEvents(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
@@ -30,7 +29,7 @@ func TestStoreEvents(t *testing.T) {
 		StartsAt:     time.Date(2026, 11, 14, 18, 30, 0, 0, pst),
 		Contact:      "U1",
 		IsPublic:     true,
-		PrimaryColor: strPtr("#FFAA00"),
+		PrimaryColor: new("#FFAA00"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -69,7 +68,7 @@ func TestStoreEvents(t *testing.T) {
 	}
 
 	e.Name = "Launch Party!"
-	e.PrimaryColor = strPtr("")
+	e.PrimaryColor = new("")
 	updated, err := s.UpdateEvent(ctx, e)
 	if err != nil {
 		t.Fatal(err)
@@ -98,9 +97,9 @@ func TestStoreEventValidation(t *testing.T) {
 		"missing name":    {StartsAt: start, Contact: "U1"},
 		"missing contact": {Name: "x", StartsAt: start},
 		"missing start":   {Name: "x", Contact: "U1"},
-		"short color":     {Name: "x", StartsAt: start, Contact: "U1", PrimaryColor: strPtr("#fff")},
-		"no hash":         {Name: "x", StartsAt: start, Contact: "U1", PrimaryColor: strPtr("ffaa00")},
-		"non-hex":         {Name: "x", StartsAt: start, Contact: "U1", PrimaryColor: strPtr("#gggggg")},
+		"short color":     {Name: "x", StartsAt: start, Contact: "U1", PrimaryColor: new("#fff")},
+		"no hash":         {Name: "x", StartsAt: start, Contact: "U1", PrimaryColor: new("ffaa00")},
+		"non-hex":         {Name: "x", StartsAt: start, Contact: "U1", PrimaryColor: new("#gggggg")},
 	} {
 		if _, err := s.CreateEvent(ctx, e); err == nil {
 			t.Errorf("%s: expected error", name)
@@ -131,7 +130,7 @@ func TestStoreGuests(t *testing.T) {
 	ada, err := s.AddGuest(ctx, Guest{
 		EventID: e.ID,
 		Name:    "Ada",
-		Email:   strPtr(" ada@example.com "),
+		Email:   new(" ada@example.com "),
 		Extra:   map[string]any{"tshirt": "L", "vegetarian": true, "plus_ones": 2},
 	})
 	if err != nil {
@@ -150,10 +149,10 @@ func TestStoreGuests(t *testing.T) {
 	}
 
 	// Duplicate emails within an event are allowed.
-	if _, err := s.AddGuest(ctx, Guest{EventID: e.ID, Name: "ada again", Email: strPtr("ada@example.com")}); err != nil {
+	if _, err := s.AddGuest(ctx, Guest{EventID: e.ID, Name: "ada again", Email: new("ada@example.com")}); err != nil {
 		t.Fatal(err)
 	}
-	bob, err := s.AddGuest(ctx, Guest{EventID: e.ID, Name: "Bob", Email: strPtr("")})
+	bob, err := s.AddGuest(ctx, Guest{EventID: e.ID, Name: "Bob", Email: new("")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,5 +286,63 @@ func TestStoreGuestCheckIn(t *testing.T) {
 	}
 	if _, err := s.UndoCheckInGuest(ctx, 999); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("expected ErrNotFound undoing missing guest, got %v", err)
+	}
+}
+
+func TestStoreFilterEvents(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+
+	day := time.Date(2026, 11, 14, 0, 0, 0, 0, time.UTC)
+	mk := func(e Event) Event {
+		t.Helper()
+		created, err := s.CreateEvent(ctx, e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return created
+	}
+	launch := mk(Event{Name: "Launch Party", StartsAt: day.Add(18 * time.Hour), Contact: "U1", IsPublic: true, PrimaryColor: new("#ffaa00")})
+	standup := mk(Event{Name: "Standup", StartsAt: day.Add(9 * time.Hour), Contact: "U2"})
+	discount := mk(Event{Name: "50% off_sale", StartsAt: day.AddDate(0, 0, 1), Contact: "U1", IsPublic: true})
+
+	ids := func(f EventFilter) []int64 {
+		t.Helper()
+		events, err := s.FilterEvents(ctx, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := []int64{}
+		for _, e := range events {
+			out = append(out, e.ID)
+		}
+		return out
+	}
+	boolPtr := func(b bool) *bool { return &b }
+	timePtr := func(t time.Time) *time.Time { return &t }
+
+	nextDay := day.AddDate(0, 0, 1)
+	for name, tc := range map[string]struct {
+		filter EventFilter
+		want   []int64
+	}{
+		"empty filter returns all by start": {EventFilter{}, []int64{standup.ID, launch.ID, discount.ID}},
+		"id":                                {EventFilter{ID: &launch.ID}, []int64{launch.ID}},
+		"name substring ignores case":       {EventFilter{NameContains: new("PARTY")}, []int64{launch.ID}},
+		"name wildcards are literal":        {EventFilter{NameContains: new("%")}, []int64{discount.ID}},
+		"name underscore is literal":        {EventFilter{NameContains: new("f_s")}, []int64{discount.ID}},
+		"start range is half-open":          {EventFilter{StartsFrom: &day, StartsBefore: &nextDay}, []int64{standup.ID, launch.ID}},
+		"start range converts to UTC":       {EventFilter{StartsFrom: timePtr(day.Add(18 * time.Hour).In(time.FixedZone("PST", -8*60*60)))}, []int64{launch.ID, discount.ID}},
+		"contact":                           {EventFilter{Contact: new("U1")}, []int64{launch.ID, discount.ID}},
+		"private":                           {EventFilter{IsPublic: boolPtr(false)}, []int64{standup.ID}},
+		"color normalized":                  {EventFilter{PrimaryColor: new("#FFAA00")}, []int64{launch.ID}},
+		"empty color matches none set":      {EventFilter{PrimaryColor: new("")}, []int64{standup.ID, discount.ID}},
+		"fields are ANDed":                  {EventFilter{Contact: new("U1"), StartsBefore: &nextDay}, []int64{launch.ID}},
+		"created before everything":         {EventFilter{CreatedBefore: timePtr(launch.CreatedAt)}, []int64{}},
+		"modified since creation":           {EventFilter{ModifiedFrom: timePtr(launch.ModifiedAt)}, []int64{standup.ID, launch.ID, discount.ID}},
+	} {
+		if got := ids(tc.filter); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: got %v, want %v", name, got, tc.want)
+		}
 	}
 }

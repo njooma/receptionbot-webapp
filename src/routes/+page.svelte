@@ -4,10 +4,18 @@
 	import HostPicker from '#lib/components/HostPicker.svelte';
 	import LabeledInput from '#lib/components/LabeledInput.svelte';
 	import { enqueueNameTag } from '#lib/drawbot.ts';
-	import { listSlackUsers, notifyHost, type SlackUser } from '#lib/receptionbot.ts';
+	import {
+		listSlackUsers,
+		listTodaysEvents,
+		notifyHost,
+		type ReceptionEvent,
+		type SlackUser
+	} from '#lib/receptionbot.ts';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 
+	let events = $state<ReceptionEvent[]>([]);
+	let eventsError = $state<string>();
 	let users = $state<SlackUser[]>([]);
 	let usersError = $state<string>();
 	let guestName = $state('');
@@ -63,6 +71,9 @@
 	}
 
 	$effect(() => {
+		listTodaysEvents({ isPublic: true })
+			.then((result: ReceptionEvent[]) => (events = result))
+			.catch((err: Error) => (eventsError = `Couldn't load events: ${err.message}`));
 		listSlackUsers()
 			.then((result: SlackUser[]) => (users = result))
 			.catch((err: Error) => (usersError = `Couldn't load the directory: ${err.message}`));
@@ -96,7 +107,28 @@
 />
 
 <main class="m-auto grid min-h-dvh w-3xl grid-rows-[1fr_auto_1fr]">
-	<!-- Equal 1fr rows above and below keep the heading and form centred on screen. -->
+	{#if events.length || eventsError}
+		<section>
+			<h2>Here for an event?</h2>
+			{#if eventsError}
+				<p role="alert">{eventsError}</p>
+			{:else}
+				<ul>
+					{#each events as event (event.id)}
+						<li>
+							{event.name}
+							<time datetime={event.starts_at}>
+								{new Date(event.starts_at).toLocaleTimeString([], {
+									hour: 'numeric',
+									minute: '2-digit'
+								})}
+							</time>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		</section>
+	{/if}
 	<div class="row-start-2">
 		<FlickerText text="Welcome" size="lg" />
 		{#if status === 'sent'}

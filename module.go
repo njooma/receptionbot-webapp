@@ -3,13 +3,19 @@ package receptionbotweb
 import (
 	"context"
 	"embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
+
+	// Embedded so timezone lookups work on machines without system tzdata.
+	_ "time/tzdata"
 
 	"github.com/erh/vmodutils"
 	"go.viam.com/rdk/components/generic"
@@ -102,6 +108,45 @@ func (s *server) Close(ctx context.Context) error {
 	return errors.Join(s.Resource.Close(ctx), s.store.Close())
 }
 
+// toResponse converts v into the plain map/slice/scalar shape DoCommand must return
+// (it's sent as a protobuf Struct), using the json tags on v's types for field names.
+func toResponse(v any) (map[string]any, error) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	var out map[string]any
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// idArg reads an integer ID argument. Numbers arrive as float64 since DoCommand payloads are protobuf Structs.
+func idArg(cmd map[string]any, key string) (int64, error) {
+	id, ok := cmd[key].(float64)
+	if !ok || id != math.Trunc(id) {
+		return 0, fmt.Errorf("%v requires an integer %s, got %v", cmd["command"], key, cmd[key])
+	}
+	return int64(id), nil
+}
+
+// lookupEvent is GetEvent with a not-found error that names the ID.
+func (s *server) lookupEvent(ctx context.Context, id int64) (Event, error) {
+	event, err := s.store.GetEvent(ctx, id)
+	if errors.Is(err, ErrNotFound) {
+		return Event{}, fmt.Errorf("event %d not found", id)
+	}
+	return event, err
+}
+
+// dayBounds returns the start of the day containing t in loc and the start of the following day.
+func dayBounds(t time.Time, loc *time.Location) (time.Time, time.Time) {
+	t = t.In(loc)
+	start := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, loc)
+	return start, start.AddDate(0, 0, 1)
+}
+
 func (s *server) DoCommand(ctx context.Context, cmd map[string]any) (map[string]any, error) {
 	switch cmd["command"] {
 	case "list_slack_users":
@@ -109,11 +154,7 @@ func (s *server) DoCommand(ctx context.Context, cmd map[string]any) (map[string]
 		if err != nil {
 			return nil, err
 		}
-		out := make([]any, len(users))
-		for i, u := range users {
-			out[i] = u.toMap()
-		}
-		return map[string]any{"users": out}, nil
+		return toResponse(map[string]any{"users": users})
 
 	case "notify_host":
 		hostID, _ := cmd["host_id"].(string)
@@ -141,6 +182,58 @@ func (s *server) DoCommand(ctx context.Context, cmd map[string]any) (map[string]
 			return nil, err
 		}
 		return map[string]any{"ok": true}, nil
+
+	case "list_todays_events":
+		// "Today" depends on where reception is, so the webapp may pass its IANA timezone
+		// (e.g. Intl.DateTimeFormat().resolvedOptions().timeZone); otherwise use the machine's.
+		loc := time.Local
+		if tz, _ := cmd["timezone"].(string); tz != "" {
+			var err error
+			if loc, err = time.LoadLocation(tz); err != nil {
+				return nil, fmt.Errorf("invalid timezone %q: %w", tz, err)
+			}
+		}
+		from, before := dayBounds(time.Now(), loc)
+		filter := EventFilter{StartsFrom: &from, StartsBefore: &before}
+		// Optional; omitted or null lists both public and private events.
+		if v, ok := cmd["is_public"]; ok && v != nil {
+			isPublic, ok := v.(bool)
+			if !ok {
+				return nil, fmt.Errorf("is_public must be a boolean, got %T", v)
+			}
+			filter.IsPublic = &isPublic
+		}
+		events, err := s.store.FilterEvents(ctx, filter)
+		if err != nil {
+			return nil, err
+		}
+		return toResponse(map[string]any{"events": events})
+
+	case "get_event":
+		id, err := idArg(cmd, "id")
+		if err != nil {
+			return nil, err
+		}
+		event, err := s.lookupEvent(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		return toResponse(map[string]any{"event": event})
+
+	case "get_event_guests":
+		eventID, err := idArg(cmd, "event_id")
+		if err != nil {
+			return nil, err
+		}
+		// Distinguish "no such event" from "event with no guests".
+		if _, err := s.lookupEvent(ctx, eventID); err != nil {
+			return nil, err
+		}
+		guests, err := s.store.ListGuests(ctx, eventID)
+		if err != nil {
+			return nil, err
+		}
+		return toResponse(map[string]any{"guests": guests})
 
 	default:
 		return nil, fmt.Errorf("unknown command %v", cmd["command"])

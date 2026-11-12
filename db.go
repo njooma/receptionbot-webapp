@@ -50,31 +50,31 @@ var migrations = []string{
 
 // Event is a scheduled event that guests can be pre-registered for.
 type Event struct {
-	ID   int64
-	Name string
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
 	// StartsAt is always stored and returned in UTC, truncated to the second.
-	StartsAt time.Time
+	StartsAt time.Time `json:"starts_at"`
 	// Contact is the Slack user ID of the event's point of contact.
-	Contact  string
-	IsPublic bool
+	Contact  string `json:"contact"`
+	IsPublic bool   `json:"is_public"`
 	// PrimaryColor is an optional "#rrggbb" hex color, normalized to lowercase.
-	PrimaryColor *string
-	CreatedAt    time.Time
-	ModifiedAt   time.Time
+	PrimaryColor *string   `json:"primary_color"`
+	CreatedAt    time.Time `json:"created_at"`
+	ModifiedAt   time.Time `json:"modified_at"`
 }
 
 // Guest is a person pre-registered for an event.
 type Guest struct {
-	ID      int64
-	EventID int64
-	Name    string
-	Email   *string
+	ID      int64   `json:"id"`
+	EventID int64   `json:"event_id"`
+	Name    string  `json:"name"`
+	Email   *string `json:"email"`
 	// Extra holds event-specific details (t-shirt size, dietary restrictions, ...).
-	Extra map[string]any
+	Extra map[string]any `json:"extra"`
 	// CheckedInAt is nil until the guest checks in.
-	CheckedInAt *time.Time
-	CreatedAt   time.Time
-	ModifiedAt  time.Time
+	CheckedInAt *time.Time `json:"checked_in_at"`
+	CreatedAt   time.Time  `json:"created_at"`
+	ModifiedAt  time.Time  `json:"modified_at"`
 }
 
 type store struct {
@@ -216,12 +216,83 @@ func (s *store) GetEvent(ctx context.Context, id int64) (Event, error) {
 
 // ListEvents returns all events ordered by start time.
 func (s *store) ListEvents(ctx context.Context) ([]Event, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+eventColumns+` FROM events ORDER BY starts_at, id`)
+	return s.FilterEvents(ctx, EventFilter{})
+}
+
+// EventFilter selects events for FilterEvents. Nil fields are ignored and set fields are ANDed together.
+// Time ranges are half-open: From is inclusive and Before is exclusive.
+type EventFilter struct {
+	ID *int64
+	// NameContains matches a case-insensitive substring of the name.
+	NameContains *string
+	StartsFrom   *time.Time
+	StartsBefore *time.Time
+	Contact      *string
+	IsPublic     *bool
+	// PrimaryColor matches exactly; an empty string matches events with no color.
+	PrimaryColor   *string
+	CreatedFrom    *time.Time
+	CreatedBefore  *time.Time
+	ModifiedFrom   *time.Time
+	ModifiedBefore *time.Time
+}
+
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+// FilterEvents returns the events matching f, ordered by start time.
+func (s *store) FilterEvents(ctx context.Context, f EventFilter) ([]Event, error) {
+	var (
+		where []string
+		args  []any
+	)
+	add := func(cond string, arg any) {
+		where = append(where, cond)
+		args = append(args, arg)
+	}
+	addTime := func(cond string, t *time.Time) {
+		if t != nil {
+			add(cond, t.UTC().Format(dbTimeFormat))
+		}
+	}
+
+	if f.ID != nil {
+		add("id = ?", *f.ID)
+	}
+	if f.NameContains != nil {
+		add(`name LIKE ? ESCAPE '\'`, "%"+likeEscaper.Replace(*f.NameContains)+"%")
+	}
+	addTime("starts_at >= ?", f.StartsFrom)
+	addTime("starts_at < ?", f.StartsBefore)
+	if f.Contact != nil {
+		add("contact = ?", *f.Contact)
+	}
+	if f.IsPublic != nil {
+		add("is_public = ?", *f.IsPublic)
+	}
+	if f.PrimaryColor != nil {
+		if c := strings.ToLower(strings.TrimSpace(*f.PrimaryColor)); c == "" {
+			where = append(where, "primary_color IS NULL")
+		} else {
+			add("primary_color = ?", c)
+		}
+	}
+	addTime("created_at >= ?", f.CreatedFrom)
+	addTime("created_at < ?", f.CreatedBefore)
+	addTime("modified_at >= ?", f.ModifiedFrom)
+	addTime("modified_at < ?", f.ModifiedBefore)
+
+	query := `SELECT ` + eventColumns + ` FROM events`
+	if len(where) > 0 {
+		query += ` WHERE ` + strings.Join(where, " AND ")
+	}
+	query += ` ORDER BY starts_at, id`
+
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var events []Event
+	events := []Event{}
 	for rows.Next() {
 		e, err := scanEvent(rows)
 		if err != nil {
@@ -365,7 +436,7 @@ func (s *store) ListGuests(ctx context.Context, eventID int64) ([]Guest, error) 
 		return nil, err
 	}
 	defer rows.Close()
-	var guests []Guest
+	guests := []Guest{}
 	for rows.Next() {
 		g, err := scanGuest(rows)
 		if err != nil {
