@@ -125,26 +125,26 @@
 	oninput={onActivity}
 />
 
-<!-- Mirrors the system info button in the top-right corner. -->
-<a
-	href={resolve('/')}
-	class="fixed top-4 left-4 z-20 flex items-center gap-2 font-mono text-gray-400 hover:text-white"
->
-	<svg
-		viewBox="0 0 24 24"
-		class="size-6"
-		fill="none"
-		stroke="currentColor"
-		stroke-width="2"
-		aria-hidden="true"
-	>
-		<path d="M15 18l-6-6 6-6" stroke-linecap="round" stroke-linejoin="round" />
-	</svg>
-	Back to check-in
-</a>
+<!-- Full-width bar so the guest list scrolls behind it. The system info button (z-20) sits on top,
+     vertically centred in the same h-14 strip. -->
+<nav class="fixed inset-x-0 top-0 z-10 flex h-14 items-center bg-black/70 px-4 backdrop-blur-sm">
+	<a href={resolve('/')} class="flex items-center gap-2 font-mono text-gray-400 hover:text-white">
+		<svg
+			viewBox="0 0 24 24"
+			class="size-6"
+			fill="none"
+			stroke="currentColor"
+			stroke-width="2"
+			aria-hidden="true"
+		>
+			<path d="M15 18l-6-6 6-6" stroke-linecap="round" stroke-linejoin="round" />
+		</svg>
+		Back to check-in
+	</a>
+</nav>
 
 <main
-	class="m-auto flex min-h-dvh w-3xl flex-col gap-6 pt-6"
+	class="m-auto flex min-h-dvh w-3xl flex-col gap-6 pt-20"
 	style:--event-color={event?.primary_color ?? 'var(--color-green-500)'}
 >
 	{#if loading}
@@ -180,12 +180,13 @@
 				</thead>
 				<tbody>
 					{#each filteredGuests as guest (guest.id)}
-						<tr class="border-b border-gray-800">
+						<!-- The button's ::after overlay stretches over the row, making the whole row clickable. -->
+						<tr class="relative border-b border-gray-800">
 							<td class="py-3">
 								<button
 									type="button"
 									class={[
-										'cursor-pointer text-left text-lg',
+										'cursor-pointer text-left text-lg after:absolute after:inset-0',
 										guest.checked_in_at ? 'text-gray-400' : 'text-white hover:text-(--event-color)'
 									]}
 									onclick={() => openCheckIn(guest)}

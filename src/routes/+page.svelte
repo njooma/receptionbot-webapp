@@ -31,6 +31,7 @@
 	let setupReminder = $state<HTMLDialogElement>();
 	let setupReminderOpen = $state(false);
 	const hasInput = $derived(!!guestName || !!hostQuery || !!host);
+	const hasEvents = $derived(events.length > 0);
 
 	// Once anything has been entered, clear the form after a minute without
 	// interaction so a half-finished check-in isn't left for the next guest.
@@ -109,11 +110,15 @@
 <main class="m-auto grid min-h-dvh w-3xl grid-rows-[1fr_auto_1fr]">
 	{#if events.length || eventsError}
 		<section class="pt-6">
-			<h2 class="font-mono text-lg text-green-500">Here for an event?</h2>
+			{#if hasEvents}
+				<FlickerText text="Here for an event?" size="lg" />
+			{:else}
+				<h2 class="font-mono text-2xl text-green-500">Here for an event?</h2>
+			{/if}
 			{#if eventsError}
 				<p role="alert">{eventsError}</p>
 			{:else}
-				<ul class="flex flex-row gap-4">
+				<ul class="mt-6 flex flex-row flex-wrap gap-4">
 					{#each events as event (event.id)}
 						<li>
 							{#if event.icon}
@@ -146,7 +151,11 @@
 		</section>
 	{/if}
 	<div class="row-start-2">
-		<FlickerText text="Welcome" size="lg" />
+		{#if hasEvents}
+			<h1 class="font-mono text-2xl text-green-500">Welcome</h1>
+		{:else}
+			<FlickerText text="Welcome" size="lg" />
+		{/if}
 		{#if status === 'sent'}
 			<p class="pt-6 font-mono text-lg text-white" role="status">
 				Thanks, {guestName.trim()}! We've let {host?.real_name || host?.name} know you're here.

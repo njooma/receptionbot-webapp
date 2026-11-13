@@ -7,6 +7,7 @@
 	--font-mono: 'Kode Mono', monospace;
 
 	--animate-flicker: flicker 6s linear infinite;
+	--animate-flicker-dim: flicker-dim 6s linear infinite;
 
 	/* Neon sign: dark (unlit tube) most of the time, sputtering on briefly each cycle */
 	@keyframes flicker {
@@ -30,6 +31,32 @@
 		}
 		81% {
 			opacity: 0.7;
+		}
+	}
+
+	/* The inverse of flicker, for text under the sign: dims while the neon is lit.
+	   Keep the stops and duration in sync with flicker. */
+	@keyframes flicker-dim {
+		0%,
+		40%,
+		42%,
+		44%,
+		60%,
+		80%,
+		81.5%,
+		100% {
+			opacity: 1;
+		}
+		41%,
+		43% {
+			opacity: 0.45;
+		}
+		45%,
+		59% {
+			opacity: 0.35;
+		}
+		81% {
+			opacity: 0.5;
 		}
 	}
 }
