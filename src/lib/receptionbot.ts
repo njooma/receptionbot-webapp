@@ -25,6 +25,8 @@ export interface ReceptionEvent {
 	is_public: boolean;
 	/** `#rrggbb`, lowercase. */
 	primary_color: string | null;
+	/** Base64-encoded image bytes; render with a `data:` URL. */
+	icon: string | null;
 	created_at: string;
 	modified_at: string;
 }
@@ -94,4 +96,54 @@ export async function getEventGuests(eventId: number): Promise<EventGuest[]> {
 		guests?: EventGuest[];
 	};
 	return result.guests ?? [];
+}
+
+/**
+ * Marks a guest as checked in and returns the updated guest. Checking in again keeps the original
+ * check-in time, so retrying is safe.
+ */
+export async function checkInGuest(guestId: number): Promise<EventGuest> {
+	const client = await receptionbot();
+	const result = (await client.doCommand({ command: 'check_in_guest', guest_id: guestId })) as {
+		guest?: EventGuest;
+	};
+	if (!result.guest) {
+		throw new Error(`check_in_guest returned no guest for id ${guestId}`);
+	}
+	return result.guest;
+}
+
+export interface NewEventGuest {
+	name: string;
+	email: string | null;
+}
+
+export interface NewEvent {
+	name: string;
+	/** ISO 8601, e.g. from `Date.toISOString()`. */
+	starts_at: string;
+	/** Slack user ID. */
+	contact: string;
+	is_public: boolean;
+	primary_color: string | null;
+	/** Base64-encoded image bytes, at most 256 KB before encoding. */
+	icon: string | null;
+	guests: NewEventGuest[];
+}
+
+/** Creates an event and its guest list together; if anything is invalid, nothing is saved. */
+export async function createEvent(
+	event: NewEvent
+): Promise<{ event: ReceptionEvent; guests: EventGuest[] }> {
+	const client = await receptionbot();
+	const result = (await client.doCommand({
+		command: 'create_event',
+		...event,
+		// Interfaces lack the index signature doCommand's JSON type needs; spreading yields plain objects.
+		guests: event.guests.map((guest) => ({ ...guest }))
+	})) as { event?: ReceptionEvent; guests?: EventGuest[] };
+	if (!result.event) {
+		throw new Error('create_event returned no event');
+	}
+	return { event: result.event, guests: result.guests ?? [] };
 }

@@ -121,7 +121,7 @@
 		role="listbox"
 		aria-label={label}
 		hidden={!expanded}
-		class="absolute inset-x-0 top-full z-10 mt-1 max-h-96 overflow-y-auto border border-gray-600 bg-black font-mono"
+		class="absolute inset-x-0 top-full z-10 mt-1 max-h-96 overflow-y-auto border border-gray-400 bg-black font-mono"
 	>
 		{#each matches as user, i (user.id)}
 			<!-- Keyboard selection is handled by the combobox input via aria-activedescendant. -->
@@ -131,7 +131,7 @@
 				role="option"
 				aria-selected={i === activeIndex}
 				class={[
-					'flex cursor-pointer items-center gap-3 px-3 py-2 text-gray-300',
+					'flex cursor-pointer items-center gap-3 px-3 py-2 text-gray-400',
 					i === activeIndex && 'bg-gray-800 text-white'
 				]}
 				onmousedown={(e) => e.preventDefault()}
@@ -144,7 +144,7 @@
 				<span class="flex flex-col">
 					{displayName(user)}
 					{#if user.display_name && user.display_name !== displayName(user)}
-						<small class="text-xs text-gray-500">@{user.display_name}</small>
+						<small class="text-xs text-gray-400">@{user.display_name}</small>
 					{/if}
 				</span>
 			</li>

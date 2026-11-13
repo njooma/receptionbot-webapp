@@ -32,6 +32,7 @@ var migrations = []string{
 		contact       TEXT    NOT NULL,
 		is_public     INTEGER NOT NULL DEFAULT 1 CHECK (is_public IN (0, 1)),
 		primary_color TEXT    CHECK (primary_color IS NULL OR primary_color GLOB '#[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'),
+		icon          BLOB,
 		created_at    TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
 		modified_at   TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 	);
@@ -58,9 +59,11 @@ type Event struct {
 	Contact  string `json:"contact"`
 	IsPublic bool   `json:"is_public"`
 	// PrimaryColor is an optional "#rrggbb" hex color, normalized to lowercase.
-	PrimaryColor *string   `json:"primary_color"`
-	CreatedAt    time.Time `json:"created_at"`
-	ModifiedAt   time.Time `json:"modified_at"`
+	PrimaryColor *string `json:"primary_color"`
+	// Icon holds the raw bytes of an optional image file; JSON encodes it as a base64 string.
+	Icon       []byte    `json:"icon"`
+	CreatedAt  time.Time `json:"created_at"`
+	ModifiedAt time.Time `json:"modified_at"`
 }
 
 // Guest is a person pre-registered for an event.
@@ -137,7 +140,10 @@ func parseDBTime(s string) (time.Time, error) {
 	return time.Parse(dbTimeFormat, s)
 }
 
-// validateEvent checks required fields and normalizes the primary color in place.
+// maxIconBytes keeps icons small enough that listing events stays well under gRPC's 4 MiB message limit.
+const maxIconBytes = 256 << 10
+
+// validateEvent checks required fields and normalizes the primary color and icon in place.
 func validateEvent(e *Event) error {
 	e.Name = strings.TrimSpace(e.Name)
 	e.Contact = strings.TrimSpace(e.Contact)
@@ -160,10 +166,23 @@ func validateEvent(e *Event) error {
 			e.PrimaryColor = &c
 		}
 	}
+	if len(e.Icon) == 0 {
+		e.Icon = nil
+	} else if len(e.Icon) > maxIconBytes {
+		return fmt.Errorf("event icon is %d bytes; the limit is %d", len(e.Icon), maxIconBytes)
+	}
 	return nil
 }
 
-const eventColumns = "id, name, starts_at, contact, is_public, primary_color, created_at, modified_at"
+// iconParam stores an absent icon as NULL rather than an empty blob.
+func iconParam(icon []byte) any {
+	if icon == nil {
+		return nil
+	}
+	return icon
+}
+
+const eventColumns = "id, name, starts_at, contact, is_public, primary_color, icon, created_at, modified_at"
 
 type rowScanner interface {
 	Scan(dest ...any) error
@@ -175,7 +194,7 @@ func scanEvent(row rowScanner) (Event, error) {
 		startsAt, createdAt, modifiedAt string
 		color                           sql.NullString
 	)
-	if err := row.Scan(&e.ID, &e.Name, &startsAt, &e.Contact, &e.IsPublic, &color, &createdAt, &modifiedAt); err != nil {
+	if err := row.Scan(&e.ID, &e.Name, &startsAt, &e.Contact, &e.IsPublic, &color, &e.Icon, &createdAt, &modifiedAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Event{}, ErrNotFound
 		}
@@ -199,14 +218,51 @@ func scanEvent(row rowScanner) (Event, error) {
 
 // CreateEvent inserts e (ignoring its ID and timestamps) and returns the stored event.
 func (s *store) CreateEvent(ctx context.Context, e Event) (Event, error) {
+	return createEvent(ctx, s.db, e)
+}
+
+// CreateEventWithGuests creates an event and registers guests for it atomically: if any guest is
+// invalid, nothing is saved. Each guest's EventID is set to the new event's.
+func (s *store) CreateEventWithGuests(ctx context.Context, e Event, guests []Guest) (Event, []Guest, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Event{}, nil, err
+	}
+	defer tx.Rollback()
+
+	event, err := createEvent(ctx, tx, e)
+	if err != nil {
+		return Event{}, nil, err
+	}
+	added := make([]Guest, 0, len(guests))
+	for i, g := range guests {
+		g.EventID = event.ID
+		guest, err := addGuest(ctx, tx, g)
+		if err != nil {
+			return Event{}, nil, fmt.Errorf("guest %d (%q): %w", i+1, g.Name, err)
+		}
+		added = append(added, guest)
+	}
+	if err := tx.Commit(); err != nil {
+		return Event{}, nil, err
+	}
+	return event, added, nil
+}
+
+// querier is satisfied by both *sql.DB and *sql.Tx.
+type querier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func createEvent(ctx context.Context, q querier, e Event) (Event, error) {
 	if err := validateEvent(&e); err != nil {
 		return Event{}, err
 	}
 	ts := now()
-	row := s.db.QueryRowContext(ctx,
-		`INSERT INTO events (name, starts_at, contact, is_public, primary_color, created_at, modified_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING `+eventColumns,
-		e.Name, e.StartsAt.UTC().Format(dbTimeFormat), e.Contact, e.IsPublic, e.PrimaryColor, ts, ts)
+	row := q.QueryRowContext(ctx,
+		`INSERT INTO events (name, starts_at, contact, is_public, primary_color, icon, created_at, modified_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING `+eventColumns,
+		e.Name, e.StartsAt.UTC().Format(dbTimeFormat), e.Contact, e.IsPublic, e.PrimaryColor, iconParam(e.Icon), ts, ts)
 	return scanEvent(row)
 }
 
@@ -309,9 +365,9 @@ func (s *store) UpdateEvent(ctx context.Context, e Event) (Event, error) {
 		return Event{}, err
 	}
 	row := s.db.QueryRowContext(ctx,
-		`UPDATE events SET name = ?, starts_at = ?, contact = ?, is_public = ?, primary_color = ?, modified_at = ?
+		`UPDATE events SET name = ?, starts_at = ?, contact = ?, is_public = ?, primary_color = ?, icon = ?, modified_at = ?
 		 WHERE id = ? RETURNING `+eventColumns,
-		e.Name, e.StartsAt.UTC().Format(dbTimeFormat), e.Contact, e.IsPublic, e.PrimaryColor, now(), e.ID)
+		e.Name, e.StartsAt.UTC().Format(dbTimeFormat), e.Contact, e.IsPublic, e.PrimaryColor, iconParam(e.Icon), now(), e.ID)
 	return scanEvent(row)
 }
 
@@ -409,6 +465,10 @@ func scanGuest(row rowScanner) (Guest, error) {
 
 // AddGuest registers g for g.EventID (ignoring its ID, timestamps, and check-in) and returns the stored guest.
 func (s *store) AddGuest(ctx context.Context, g Guest) (Guest, error) {
+	return addGuest(ctx, s.db, g)
+}
+
+func addGuest(ctx context.Context, q querier, g Guest) (Guest, error) {
 	if err := validateGuest(&g); err != nil {
 		return Guest{}, err
 	}
@@ -417,7 +477,7 @@ func (s *store) AddGuest(ctx context.Context, g Guest) (Guest, error) {
 		return Guest{}, err
 	}
 	ts := now()
-	row := s.db.QueryRowContext(ctx,
+	row := q.QueryRowContext(ctx,
 		`INSERT INTO guests (event_id, name, email, extra, created_at, modified_at)
 		 VALUES (?, ?, ?, ?, ?, ?) RETURNING `+guestColumns,
 		g.EventID, g.Name, g.Email, extra, ts, ts)

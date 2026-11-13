@@ -1,11 +1,14 @@
 package receptionbotweb
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -300,5 +303,139 @@ func TestGetEventGuests(t *testing.T) {
 	}
 	if _, err := s.DoCommand(ctx, map[string]any{"command": "get_event_guests", "event_id": float64(999)}); err == nil {
 		t.Error("expected error for missing event")
+	}
+}
+
+func TestCreateEvent(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+	s := &server{store: st}
+
+	icon := []byte("\x89PNG\r\n\x1a\n\x00")
+	out, err := s.DoCommand(ctx, map[string]any{
+		"command":       "create_event",
+		"name":          "Launch",
+		"starts_at":     "2026-11-14T18:30:00.000Z", // what JS Date.toISOString() produces
+		"contact":       "U1",
+		"primary_color": "#FFAA00",
+		"icon":          base64.StdEncoding.EncodeToString(icon),
+		"guests": []any{
+			map[string]any{"name": "Ada", "email": "ada@example.com"},
+			map[string]any{"name": "Bob", "email": nil},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := structpb.NewStruct(out); err != nil {
+		t.Fatalf("result is not protobuf-serializable: %v", err)
+	}
+	event := out["event"].(map[string]any)
+	if event["name"] != "Launch" || event["starts_at"] != "2026-11-14T18:30:00Z" || event["is_public"] != true || event["primary_color"] != "#ffaa00" {
+		t.Errorf("unexpected event: %v", event)
+	}
+	id := int64(event["id"].(float64))
+	stored, err := st.GetEvent(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(stored.Icon, icon) {
+		t.Errorf("icon not decoded from base64: got %q", stored.Icon)
+	}
+	guests, err := st.ListGuests(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(guests) != 2 || guests[0].Name != "Ada" || *guests[0].Email != "ada@example.com" || guests[1].Email != nil {
+		t.Errorf("unexpected guests: %+v", guests)
+	}
+	if len(out["guests"].([]any)) != 2 {
+		t.Errorf("expected 2 guests in response, got %v", out["guests"])
+	}
+
+	out, err = s.DoCommand(ctx, map[string]any{
+		"command": "create_event", "name": "Private", "starts_at": "2026-11-14T18:30:00Z", "contact": "U1", "is_public": false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out["event"].(map[string]any)["is_public"] != false || len(out["guests"].([]any)) != 0 {
+		t.Errorf("expected private event with no guests, got %v", out)
+	}
+
+	before, err := st.ListEvents(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, cmd := range map[string]map[string]any{
+		"bad guest":             {"name": "x", "starts_at": "2026-11-14T18:30:00Z", "contact": "U1", "guests": []any{map[string]any{"name": "ok"}, map[string]any{"name": " "}}},
+		"bad time":              {"name": "x", "starts_at": "tomorrow", "contact": "U1"},
+		"missing name":          {"starts_at": "2026-11-14T18:30:00Z", "contact": "U1"},
+		"bad icon":              {"name": "x", "starts_at": "2026-11-14T18:30:00Z", "contact": "U1", "icon": "not base64!"},
+		"non-boolean is_public": {"name": "x", "starts_at": "2026-11-14T18:30:00Z", "contact": "U1", "is_public": "yes"},
+	} {
+		cmd["command"] = "create_event"
+		if _, err := s.DoCommand(ctx, cmd); err == nil {
+			t.Errorf("%s: expected error", name)
+		}
+	}
+	after, err := st.ListEvents(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(after) != len(before) {
+		t.Errorf("failed creates should save nothing; events went from %d to %d", len(before), len(after))
+	}
+}
+
+func TestCheckInGuestCommand(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+	s := &server{store: st}
+
+	e, err := st.CreateEvent(ctx, Event{Name: "Launch", StartsAt: time.Now(), Contact: "U1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := st.AddGuest(ctx, Guest{EventID: e.ID, Name: "Ada"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := s.DoCommand(ctx, map[string]any{"command": "check_in_guest", "guest_id": float64(g.ID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := structpb.NewStruct(out); err != nil {
+		t.Fatalf("result is not protobuf-serializable: %v", err)
+	}
+	checkedIn, ok := out["guest"].(map[string]any)["checked_in_at"].(string)
+	if !ok || checkedIn == "" {
+		t.Fatalf("expected checked_in_at in response, got %v", out["guest"])
+	}
+	stored, err := st.GetGuest(ctx, g.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.CheckedInAt == nil {
+		t.Fatal("expected guest to be checked in")
+	}
+
+	// Retrying (e.g. after a failed name tag) succeeds and keeps the original time.
+	out, err = s.DoCommand(ctx, map[string]any{"command": "check_in_guest", "guest_id": float64(g.ID)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again := out["guest"].(map[string]any)["checked_in_at"]; again != checkedIn {
+		t.Errorf("expected check-in time %s kept, got %v", checkedIn, again)
+	}
+
+	for _, id := range []any{nil, "1", 1.5} {
+		if _, err := s.DoCommand(ctx, map[string]any{"command": "check_in_guest", "guest_id": id}); err == nil {
+			t.Errorf("expected error for guest_id %#v", id)
+		}
+	}
+	if _, err := s.DoCommand(ctx, map[string]any{"command": "check_in_guest", "guest_id": float64(999)}); err == nil || !strings.Contains(err.Error(), "guest 999 not found") {
+		t.Errorf("expected not-found error, got %v", err)
 	}
 }

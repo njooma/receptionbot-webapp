@@ -1,10 +1,14 @@
 package receptionbotweb
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -344,5 +348,53 @@ func TestStoreFilterEvents(t *testing.T) {
 		if got := ids(tc.filter); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: got %v, want %v", name, got, tc.want)
 		}
+	}
+}
+
+func TestStoreEventIcon(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+
+	// Binary data, including NUL and non-UTF-8 bytes, must round-trip exactly.
+	icon := []byte("\x89PNG\r\n\x1a\n\x00\xff\xfe")
+	e, err := s.CreateEvent(ctx, Event{Name: "Launch", StartsAt: time.Now(), Contact: "U1", Icon: icon})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetEvent(ctx, e.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got.Icon, icon) {
+		t.Fatalf("icon did not round-trip: got %q", got.Icon)
+	}
+
+	b, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `"icon":"` + base64.StdEncoding.EncodeToString(icon) + `"`; !strings.Contains(string(b), want) {
+		t.Errorf("expected JSON to contain %s, got %s", want, b)
+	}
+
+	// An empty icon is stored as NULL and serialized as null.
+	got.Icon = []byte{}
+	updated, err := s.UpdateEvent(ctx, got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var isNull bool
+	if err := s.db.QueryRowContext(ctx, `SELECT icon IS NULL FROM events WHERE id = ?`, e.ID).Scan(&isNull); err != nil || !isNull {
+		t.Errorf("expected empty icon stored as NULL (err %v)", err)
+	}
+	if b, _ := json.Marshal(updated); !strings.Contains(string(b), `"icon":null`) {
+		t.Errorf("expected null icon in JSON, got %s", b)
+	}
+
+	if _, err := s.CreateEvent(ctx, Event{Name: "Big", StartsAt: time.Now(), Contact: "U1", Icon: make([]byte, maxIconBytes+1)}); err == nil {
+		t.Error("expected error for oversized icon")
+	}
+	if _, err := s.CreateEvent(ctx, Event{Name: "Max", StartsAt: time.Now(), Contact: "U1", Icon: make([]byte, maxIconBytes)}); err != nil {
+		t.Errorf("expected icon at the size limit to be accepted, got %v", err)
 	}
 }

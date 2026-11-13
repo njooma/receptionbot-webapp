@@ -122,6 +122,33 @@ func toResponse(v any) (map[string]any, error) {
 	return out, nil
 }
 
+// fromRequest decodes a DoCommand payload into v using v's json tags; the inverse of toResponse.
+func fromRequest(cmd map[string]any, v any) error {
+	b, err := json.Marshal(cmd)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(b, v); err != nil {
+		return fmt.Errorf("invalid %v request: %w", cmd["command"], err)
+	}
+	return nil
+}
+
+// locationArg reads the optional "timezone" argument. "Today" depends on where reception is, so the
+// webapp may pass its IANA timezone (e.g. Intl.DateTimeFormat().resolvedOptions().timeZone);
+// otherwise the machine's is used.
+func locationArg(cmd map[string]any) (*time.Location, error) {
+	tz, _ := cmd["timezone"].(string)
+	if tz == "" {
+		return time.Local, nil
+	}
+	loc, err := time.LoadLocation(tz)
+	if err != nil {
+		return nil, fmt.Errorf("invalid timezone %q: %w", tz, err)
+	}
+	return loc, nil
+}
+
 // idArg reads an integer ID argument. Numbers arrive as float64 since DoCommand payloads are protobuf Structs.
 func idArg(cmd map[string]any, key string) (int64, error) {
 	id, ok := cmd[key].(float64)
@@ -184,14 +211,9 @@ func (s *server) DoCommand(ctx context.Context, cmd map[string]any) (map[string]
 		return map[string]any{"ok": true}, nil
 
 	case "list_todays_events":
-		// "Today" depends on where reception is, so the webapp may pass its IANA timezone
-		// (e.g. Intl.DateTimeFormat().resolvedOptions().timeZone); otherwise use the machine's.
-		loc := time.Local
-		if tz, _ := cmd["timezone"].(string); tz != "" {
-			var err error
-			if loc, err = time.LoadLocation(tz); err != nil {
-				return nil, fmt.Errorf("invalid timezone %q: %w", tz, err)
-			}
+		loc, err := locationArg(cmd)
+		if err != nil {
+			return nil, err
 		}
 		from, before := dayBounds(time.Now(), loc)
 		filter := EventFilter{StartsFrom: &from, StartsBefore: &before}
@@ -234,6 +256,49 @@ func (s *server) DoCommand(ctx context.Context, cmd map[string]any) (map[string]
 			return nil, err
 		}
 		return toResponse(map[string]any{"guests": guests})
+
+	case "check_in_guest":
+		guestID, err := idArg(cmd, "guest_id")
+		if err != nil {
+			return nil, err
+		}
+		// Idempotent: checking in again keeps the original check-in time.
+		guest, err := s.store.CheckInGuest(ctx, guestID)
+		if errors.Is(err, ErrNotFound) {
+			return nil, fmt.Errorf("guest %d not found", guestID)
+		} else if err != nil {
+			return nil, err
+		}
+		return toResponse(map[string]any{"guest": guest})
+
+	case "create_event":
+		var req struct {
+			Name     string    `json:"name"`
+			StartsAt time.Time `json:"starts_at"`
+			Contact  string    `json:"contact"`
+			// Defaults to true when omitted or null.
+			IsPublic     *bool   `json:"is_public"`
+			PrimaryColor *string `json:"primary_color"`
+			// Base64 in the request; encoding/json decodes it to raw bytes.
+			Icon   []byte  `json:"icon"`
+			Guests []Guest `json:"guests"`
+		}
+		if err := fromRequest(cmd, &req); err != nil {
+			return nil, err
+		}
+		event := Event{
+			Name:         req.Name,
+			StartsAt:     req.StartsAt,
+			Contact:      req.Contact,
+			IsPublic:     req.IsPublic == nil || *req.IsPublic,
+			PrimaryColor: req.PrimaryColor,
+			Icon:         req.Icon,
+		}
+		event, guests, err := s.store.CreateEventWithGuests(ctx, event, req.Guests)
+		if err != nil {
+			return nil, err
+		}
+		return toResponse(map[string]any{"event": event, "guests": guests})
 
 	default:
 		return nil, fmt.Errorf("unknown command %v", cmd["command"])

@@ -71,7 +71,7 @@
 	}
 
 	$effect(() => {
-		listTodaysEvents({ isPublic: true })
+		listTodaysEvents()
 			.then((result: ReceptionEvent[]) => (events = result))
 			.catch((err: Error) => (eventsError = `Couldn't load events: ${err.message}`));
 		listSlackUsers()
@@ -108,21 +108,37 @@
 
 <main class="m-auto grid min-h-dvh w-3xl grid-rows-[1fr_auto_1fr]">
 	{#if events.length || eventsError}
-		<section>
-			<h2>Here for an event?</h2>
+		<section class="pt-6">
+			<h2 class="font-mono text-lg text-green-500">Here for an event?</h2>
 			{#if eventsError}
 				<p role="alert">{eventsError}</p>
 			{:else}
-				<ul>
+				<ul class="flex flex-row gap-4">
 					{#each events as event (event.id)}
 						<li>
-							{event.name}
-							<time datetime={event.starts_at}>
-								{new Date(event.starts_at).toLocaleTimeString([], {
-									hour: 'numeric',
-									minute: '2-digit'
-								})}
-							</time>
+							{#if event.icon}
+								<a href={resolve('/event/[id]', { id: String(event.id) })} class="block">
+									<img
+										src="data:image/jpeg;base64,{event.icon}"
+										alt={event.name}
+										class="aspect-square w-45.25 object-cover"
+									/>
+								</a>
+							{:else}
+								<a
+									href={resolve('/event/[id]', { id: String(event.id) })}
+									class="flex aspect-square w-45.25 flex-col justify-center border-4 border-double border-(--event-color) p-2"
+									style:--event-color={event.primary_color ?? 'var(--color-green-500)'}
+								>
+									<p class="text-lg text-(--event-color)">{event.name}</p>
+									<time datetime={event.starts_at} class="text-gray-400">
+										{new Date(event.starts_at).toLocaleTimeString([], {
+											hour: 'numeric',
+											minute: '2-digit'
+										})}
+									</time>
+								</a>
+							{/if}
 						</li>
 					{/each}
 				</ul>
