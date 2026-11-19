@@ -252,6 +252,7 @@ func (s *store) CreateEventWithGuests(ctx context.Context, e Event, guests []Gue
 // querier is satisfied by both *sql.DB and *sql.Tx.
 type querier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
 func createEvent(ctx context.Context, q querier, e Event) (Event, error) {
@@ -361,10 +362,56 @@ func (s *store) FilterEvents(ctx context.Context, f EventFilter) ([]Event, error
 
 // UpdateEvent replaces the editable fields of the event with e.ID and returns the stored event.
 func (s *store) UpdateEvent(ctx context.Context, e Event) (Event, error) {
+	return updateEvent(ctx, s.db, e)
+}
+
+// UpdateEventWithGuests updates the event with e.ID, registers addGuests for it, and removes the
+// guests in removeGuestIDs, atomically: if anything fails, nothing is saved. Each removed guest must
+// belong to this event. Returns the stored event and the added guests.
+func (s *store) UpdateEventWithGuests(ctx context.Context, e Event, addGuests []Guest, removeGuestIDs []int64) (Event, []Guest, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Event{}, nil, err
+	}
+	defer tx.Rollback()
+
+	event, err := updateEvent(ctx, tx, e)
+	if err != nil {
+		return Event{}, nil, err
+	}
+	for _, id := range removeGuestIDs {
+		res, err := tx.ExecContext(ctx, `DELETE FROM guests WHERE id = ? AND event_id = ?`, id, event.ID)
+		if err != nil {
+			return Event{}, nil, err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return Event{}, nil, err
+		}
+		if n == 0 {
+			return Event{}, nil, fmt.Errorf("guest %d is not registered for event %d", id, event.ID)
+		}
+	}
+	added := make([]Guest, 0, len(addGuests))
+	for i, g := range addGuests {
+		g.EventID = event.ID
+		guest, err := addGuest(ctx, tx, g)
+		if err != nil {
+			return Event{}, nil, fmt.Errorf("new guest %d (%q): %w", i+1, g.Name, err)
+		}
+		added = append(added, guest)
+	}
+	if err := tx.Commit(); err != nil {
+		return Event{}, nil, err
+	}
+	return event, added, nil
+}
+
+func updateEvent(ctx context.Context, q querier, e Event) (Event, error) {
 	if err := validateEvent(&e); err != nil {
 		return Event{}, err
 	}
-	row := s.db.QueryRowContext(ctx,
+	row := q.QueryRowContext(ctx,
 		`UPDATE events SET name = ?, starts_at = ?, contact = ?, is_public = ?, primary_color = ?, icon = ?, modified_at = ?
 		 WHERE id = ? RETURNING `+eventColumns,
 		e.Name, e.StartsAt.UTC().Format(dbTimeFormat), e.Contact, e.IsPublic, e.PrimaryColor, iconParam(e.Icon), now(), e.ID)

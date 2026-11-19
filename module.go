@@ -354,6 +354,9 @@ func (s *server) DoCommand(ctx context.Context, cmd map[string]any) (map[string]
 			PrimaryColor *string `json:"primary_color"`
 			// Base64 in the request; null or omitted removes the icon.
 			Icon []byte `json:"icon"`
+			// Optional guest changes, applied in the same transaction as the event update.
+			AddGuests      []Guest `json:"add_guests"`
+			RemoveGuestIDs []int64 `json:"remove_guest_ids"`
 		}
 		if err := fromRequest(cmd, &req); err != nil {
 			return nil, err
@@ -361,7 +364,7 @@ func (s *server) DoCommand(ctx context.Context, cmd map[string]any) (map[string]
 		if req.IsPublic == nil {
 			return nil, errors.New("update_event requires is_public")
 		}
-		event, err := s.store.UpdateEvent(ctx, Event{
+		event, added, err := s.store.UpdateEventWithGuests(ctx, Event{
 			ID:           id,
 			Name:         req.Name,
 			StartsAt:     req.StartsAt,
@@ -369,13 +372,13 @@ func (s *server) DoCommand(ctx context.Context, cmd map[string]any) (map[string]
 			IsPublic:     *req.IsPublic,
 			PrimaryColor: req.PrimaryColor,
 			Icon:         req.Icon,
-		})
+		}, req.AddGuests, req.RemoveGuestIDs)
 		if errors.Is(err, ErrNotFound) {
 			return nil, fmt.Errorf("event %d not found", id)
 		} else if err != nil {
 			return nil, err
 		}
-		return toResponse(map[string]any{"event": event})
+		return toResponse(map[string]any{"event": event, "added_guests": added})
 
 	default:
 		return nil, fmt.Errorf("unknown command %v", cmd["command"])

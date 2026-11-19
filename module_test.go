@@ -585,3 +585,87 @@ func TestUpdateEventCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdateEventGuests(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+	s := &server{store: st}
+
+	e, err := st.CreateEvent(ctx, Event{Name: "Launch", StartsAt: time.Now(), Contact: "U1", IsPublic: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := st.CreateEvent(ctx, Event{Name: "Other", StartsAt: time.Now(), Contact: "U1", IsPublic: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ada, err := st.AddGuest(ctx, Guest{EventID: e.ID, Name: "Ada"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob, err := st.AddGuest(ctx, Guest{EventID: e.ID, Name: "Bob"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stranger, err := st.AddGuest(ctx, Guest{EventID: other.ID, Name: "Stranger"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	base := func() map[string]any {
+		return map[string]any{"command": "update_event", "id": float64(e.ID), "name": "Launch", "starts_at": "2026-12-01T17:00:00Z", "contact": "U1", "is_public": true}
+	}
+	names := func() []string {
+		guests, err := st.ListGuests(ctx, e.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, g := range guests {
+			out = append(out, g.Name)
+		}
+		return out
+	}
+
+	cmd := base()
+	cmd["add_guests"] = []any{map[string]any{"name": "Cy", "email": "cy@example.com"}}
+	cmd["remove_guest_ids"] = []any{float64(ada.ID)}
+	out, err := s.DoCommand(ctx, cmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := structpb.NewStruct(out); err != nil {
+		t.Fatalf("result is not protobuf-serializable: %v", err)
+	}
+	if added := out["added_guests"].([]any); len(added) != 1 || added[0].(map[string]any)["name"] != "Cy" {
+		t.Errorf("unexpected added_guests: %v", out["added_guests"])
+	}
+	if got := names(); !slices.Equal(got, []string{"Bob", "Cy"}) {
+		t.Errorf("expected [Bob Cy], got %v", got)
+	}
+
+	// Any bad guest change rolls back the whole update, including the event details.
+	for name, change := range map[string]func(map[string]any){
+		"guest from another event": func(c map[string]any) { c["remove_guest_ids"] = []any{float64(bob.ID), float64(stranger.ID)} },
+		"missing guest":            func(c map[string]any) { c["remove_guest_ids"] = []any{float64(999)} },
+		"blank new guest": func(c map[string]any) {
+			c["add_guests"] = []any{map[string]any{"name": "Dee"}, map[string]any{"name": " "}}
+		},
+	} {
+		cmd := base()
+		cmd["name"] = "Renamed"
+		change(cmd)
+		if _, err := s.DoCommand(ctx, cmd); err == nil {
+			t.Errorf("%s: expected error", name)
+		}
+		if got := names(); !slices.Equal(got, []string{"Bob", "Cy"}) {
+			t.Errorf("%s: guests should be unchanged, got %v", name, got)
+		}
+		if stored, _ := st.GetEvent(ctx, e.ID); stored.Name != "Launch" {
+			t.Errorf("%s: event should be unchanged, got name %q", name, stored.Name)
+		}
+	}
+	if _, err := st.GetGuest(ctx, stranger.ID); err != nil {
+		t.Errorf("other event's guest should be untouched: %v", err)
+	}
+}

@@ -185,14 +185,31 @@ export async function createEvent(
 
 export type EventUpdate = Omit<NewEvent, 'guests'>;
 
-/** Replaces an event's details (not its guests) and returns the stored event. */
-export async function updateEvent(id: number, update: EventUpdate): Promise<ReceptionEvent> {
+export interface GuestChanges {
+	add: NewEventGuest[];
+	removeIds: number[];
+}
+
+/**
+ * Replaces an event's details and optionally adds and removes guests, all atomically: if anything
+ * is invalid, nothing is saved. Returns the stored event and the newly added guests.
+ */
+export async function updateEvent(
+	id: number,
+	update: EventUpdate,
+	guestChanges: GuestChanges = { add: [], removeIds: [] }
+): Promise<{ event: ReceptionEvent; addedGuests: EventGuest[] }> {
 	const client = await receptionbot();
-	const result = (await client.doCommand({ command: 'update_event', id, ...update })) as {
-		event?: ReceptionEvent;
-	};
+	const result = (await client.doCommand({
+		command: 'update_event',
+		id,
+		...update,
+		// Interfaces lack the index signature doCommand's JSON type needs; spreading yields plain objects.
+		add_guests: guestChanges.add.map((guest) => ({ ...guest })),
+		remove_guest_ids: guestChanges.removeIds
+	})) as { event?: ReceptionEvent; added_guests?: EventGuest[] };
 	if (!result.event) {
 		throw new Error(`update_event returned no event for id ${id}`);
 	}
-	return result.event;
+	return { event: result.event, addedGuests: result.added_guests ?? [] };
 }

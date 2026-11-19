@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Button from '#lib/components/Button.svelte';
 	import EventDetailsFieldset from '#lib/components/EventDetailsFieldset.svelte';
+	import GuestsFieldset from '#lib/components/GuestsFieldset.svelte';
 	import { confirmBeforeLeaving } from '#lib/confirmLeave.ts';
 	import {
 		draftChanged,
@@ -10,7 +11,15 @@
 		isDraftComplete,
 		type EventDetailsDraft
 	} from '#lib/eventDetails.ts';
-	import { getEvent, listSlackUsers, updateEvent, type SlackUser } from '#lib/receptionbot.ts';
+	import {
+		getEvent,
+		getEventGuests,
+		listSlackUsers,
+		updateEvent,
+		type EventGuest,
+		type NewEventGuest,
+		type SlackUser
+	} from '#lib/receptionbot.ts';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -25,12 +34,26 @@
 	let loading = $state(true);
 	let loadError = $state<string>();
 
+	let existingGuests = $state<EventGuest[]>([]);
+	let newGuests = $state<NewEventGuest[]>([]);
+	let removedGuestIds = $state<number[]>([]);
+	let guestName = $state('');
+	let guestEmail = $state('');
+
 	let saving = $state(false);
 	let submitError = $state<string>();
-	const canSubmit = $derived(!!draft && isDraftComplete(draft) && !saving);
+
+	// Text left in the guest fields would otherwise be silently dropped on save.
+	const hasUnsavedGuest = $derived(!!guestName.trim() || !!guestEmail.trim());
+	const canSubmit = $derived(!!draft && isDraftComplete(draft) && !hasUnsavedGuest && !saving);
 
 	confirmBeforeLeaving(
-		() => !saved && !!draft && !!initialDraft && draftChanged(draft, initialDraft)
+		() =>
+			!saved &&
+			((!!draft && !!initialDraft && draftChanged(draft, initialDraft)) ||
+				newGuests.length > 0 ||
+				removedGuestIds.length > 0 ||
+				hasUnsavedGuest)
 	);
 
 	const eventId = $derived(Number(page.params.id));
@@ -42,6 +65,11 @@
 		draft = undefined;
 		initialDraft = undefined;
 		saved = false;
+		existingGuests = [];
+		newGuests = [];
+		removedGuestIds = [];
+		guestName = '';
+		guestEmail = '';
 		loadError = undefined;
 		usersError = undefined;
 		if (!Number.isInteger(id)) {
@@ -59,10 +87,11 @@
 			if (!cancelled) usersError = `Couldn't load the directory: ${err.message}`;
 			return [];
 		});
-		Promise.all([getEvent(id), loadUsers])
-			.then(([event, loadedUsers]) => {
+		Promise.all([getEvent(id), getEventGuests(id), loadUsers])
+			.then(([event, loadedGuests, loadedUsers]) => {
 				if (cancelled) return;
 				users = loadedUsers;
+				existingGuests = loadedGuests;
 				// Built twice so the snapshot isn't the same object the form edits.
 				initialDraft = draftFromEvent(event, loadedUsers);
 				draft = draftFromEvent(event, loadedUsers);
@@ -84,7 +113,10 @@
 		saving = true;
 		submitError = undefined;
 		try {
-			await updateEvent(eventId, await draftToEvent(draft));
+			await updateEvent(eventId, await draftToEvent(draft), {
+				add: newGuests,
+				removeIds: removedGuestIds
+			});
 			saved = true;
 			await goto(eventHref);
 		} catch (err) {
@@ -121,11 +153,23 @@
 	{:else if draft}
 		<form class="flex flex-col gap-10" {onsubmit}>
 			<EventDetailsFieldset bind:draft {users} {usersError} />
+			<GuestsFieldset
+				bind:guests={newGuests}
+				bind:pendingName={guestName}
+				bind:pendingEmail={guestEmail}
+				bind:removedIds={removedGuestIds}
+				{existingGuests}
+			/>
 
 			<div class="flex flex-col gap-4">
 				<Button type="submit" variant="primary" class="bg-(--event-color)" disabled={!canSubmit}>
 					{saving ? 'Saving…' : 'Save changes'}
 				</Button>
+				{#if hasUnsavedGuest}
+					<p class="font-mono text-sm text-gray-400" role="status">
+						Add or clear the guest you've started typing before saving.
+					</p>
+				{/if}
 				{#if submitError}
 					<p class="font-mono text-sm text-red-400" role="alert">{submitError}</p>
 				{/if}
