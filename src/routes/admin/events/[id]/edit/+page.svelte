@@ -1,8 +1,10 @@
 <script lang="ts">
 	import Button from '#lib/components/Button.svelte';
 	import EventDetailsFieldset from '#lib/components/EventDetailsFieldset.svelte';
-	import FlickerText from '#lib/components/FlickerText.svelte';
+	import { confirmBeforeLeaving } from '#lib/confirmLeave.ts';
 	import {
+		draftChanged,
+		draftColor,
 		draftFromEvent,
 		draftToEvent,
 		isDraftComplete,
@@ -16,12 +18,20 @@
 	let users = $state<SlackUser[]>([]);
 	let usersError = $state<string>();
 	let draft = $state<EventDetailsDraft>();
+	// The draft as loaded, to tell whether anything has been edited. Not reactive: only read on navigation.
+	let initialDraft: EventDetailsDraft | undefined;
+	// Set once saved, so returning to the event doesn't ask to discard changes.
+	let saved = false;
 	let loading = $state(true);
 	let loadError = $state<string>();
 
 	let saving = $state(false);
 	let submitError = $state<string>();
 	const canSubmit = $derived(!!draft && isDraftComplete(draft) && !saving);
+
+	confirmBeforeLeaving(
+		() => !saved && !!draft && !!initialDraft && draftChanged(draft, initialDraft)
+	);
 
 	const eventId = $derived(Number(page.params.id));
 	const eventHref = $derived(resolve('/admin/events/[id]', { id: page.params.id ?? '' }));
@@ -30,6 +40,8 @@
 	$effect(() => {
 		const id = eventId;
 		draft = undefined;
+		initialDraft = undefined;
+		saved = false;
 		loadError = undefined;
 		usersError = undefined;
 		if (!Number.isInteger(id)) {
@@ -51,6 +63,8 @@
 			.then(([event, loadedUsers]) => {
 				if (cancelled) return;
 				users = loadedUsers;
+				// Built twice so the snapshot isn't the same object the form edits.
+				initialDraft = draftFromEvent(event, loadedUsers);
 				draft = draftFromEvent(event, loadedUsers);
 			})
 			.catch((err: Error) => {
@@ -71,6 +85,7 @@
 		submitError = undefined;
 		try {
 			await updateEvent(eventId, await draftToEvent(draft));
+			saved = true;
 			await goto(eventHref);
 		} catch (err) {
 			submitError = `Couldn't save the event: ${(err as Error).message}`;
@@ -96,8 +111,8 @@
 	</a>
 </nav>
 
-<main class="m-auto flex w-3xl flex-col gap-10 pt-20 pb-10">
-	<FlickerText text="Edit event" size="lg" />
+<main class="m-auto flex w-3xl flex-col gap-10 pt-20 pb-10" style:--event-color={draftColor(draft)}>
+	<h1 class="font-mono text-4xl text-(--event-color)">Edit event</h1>
 
 	{#if loading}
 		<p class="font-mono text-gray-400" role="status">Loading…</p>
@@ -108,7 +123,7 @@
 			<EventDetailsFieldset bind:draft {users} {usersError} />
 
 			<div class="flex flex-col gap-4">
-				<Button type="submit" variant="primary" disabled={!canSubmit}>
+				<Button type="submit" variant="primary" class="bg-(--event-color)" disabled={!canSubmit}>
 					{saving ? 'Saving…' : 'Save changes'}
 				</Button>
 				{#if submitError}

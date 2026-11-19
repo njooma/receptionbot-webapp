@@ -62,6 +62,27 @@ export function draftFromEvent(event: ReceptionEvent, users: SlackUser[]): Event
 	};
 }
 
+/** The color the event will use, as a CSS value; green when no color is chosen. */
+export function draftColor(draft: EventDetailsDraft | undefined): string {
+	return draft?.useColor ? draft.primaryColor : 'var(--color-green-500)';
+}
+
+/** Whether the user has changed anything in `draft` compared with `initial`. */
+export function draftChanged(draft: EventDetailsDraft, initial: EventDetailsDraft): boolean {
+	return (
+		draft.name !== initial.name ||
+		draft.startsAtLocal !== initial.startsAtLocal ||
+		draft.contactId !== initial.contactId ||
+		draft.contactQuery !== initial.contactQuery ||
+		draft.isPublic !== initial.isPublic ||
+		draft.useColor !== initial.useColor ||
+		// The color value only matters while it's in use.
+		(draft.useColor && draft.primaryColor !== initial.primaryColor) ||
+		draft.iconFile !== initial.iconFile ||
+		draft.existingIcon !== initial.existingIcon
+	);
+}
+
 export function isDraftComplete(draft: EventDetailsDraft): boolean {
 	return !!draft.name.trim() && !!draft.startsAtLocal && !!draft.contactId && !draft.iconError;
 }

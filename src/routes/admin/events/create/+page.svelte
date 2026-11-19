@@ -1,10 +1,16 @@
 <script lang="ts">
 	import Button from '#lib/components/Button.svelte';
 	import EventDetailsFieldset from '#lib/components/EventDetailsFieldset.svelte';
-	import FlickerText from '#lib/components/FlickerText.svelte';
 	import LabeledInput from '#lib/components/LabeledInput.svelte';
+	import { confirmBeforeLeaving } from '#lib/confirmLeave.ts';
 	import { parseGuestCsv } from '#lib/csv.ts';
-	import { draftToEvent, emptyDraft, isDraftComplete } from '#lib/eventDetails.ts';
+	import {
+		draftChanged,
+		draftColor,
+		draftToEvent,
+		emptyDraft,
+		isDraftComplete
+	} from '#lib/eventDetails.ts';
 	import {
 		createEvent,
 		listSlackUsers,
@@ -27,10 +33,16 @@
 
 	let saving = $state(false);
 	let submitError = $state<string>();
+	// Set once the event is created, so heading to its page doesn't ask to discard changes.
+	let created = false;
 
 	// Text left in the guest fields would otherwise be silently dropped on submit.
 	const hasUnsavedGuest = $derived(!!guestName.trim() || !!guestEmail.trim());
 	const canSubmit = $derived(isDraftComplete(draft) && !hasUnsavedGuest && !saving);
+
+	confirmBeforeLeaving(
+		() => !created && (draftChanged(draft, emptyDraft()) || guests.length > 0 || hasUnsavedGuest)
+	);
 
 	$effect(() => {
 		listSlackUsers()
@@ -91,13 +103,33 @@
 			saving = false;
 			return;
 		}
+		created = true;
 		// Stays "saving" through navigation so the button can't create a duplicate.
 		await goto(resolve('/admin/events/[id]', { id: String(eventId) }));
 	}
 </script>
 
-<main class="m-auto flex w-3xl flex-col gap-10 py-10">
-	<FlickerText text="New event" size="lg" />
+<nav class="fixed inset-x-0 top-0 z-10 flex h-14 items-center bg-black/70 px-4 backdrop-blur-sm">
+	<a
+		href={resolve('/admin/events')}
+		class="flex items-center gap-2 font-mono text-gray-400 hover:text-white"
+	>
+		<svg
+			viewBox="0 0 24 24"
+			class="size-6"
+			fill="none"
+			stroke="currentColor"
+			stroke-width="2"
+			aria-hidden="true"
+		>
+			<path d="M15 18l-6-6 6-6" stroke-linecap="round" stroke-linejoin="round" />
+		</svg>
+		Back to Events
+	</a>
+</nav>
+
+<main class="m-auto flex w-3xl flex-col gap-10 pt-20 pb-10" style:--event-color={draftColor(draft)}>
+	<h1 class="font-mono text-4xl text-(--event-color)">New event</h1>
 
 	<form class="flex flex-col gap-10" {onsubmit}>
 		<EventDetailsFieldset bind:draft {users} {usersError} />
@@ -165,7 +197,7 @@
 		</fieldset>
 
 		<div class="flex flex-col gap-4">
-			<Button type="submit" variant="primary" disabled={!canSubmit}>
+			<Button type="submit" variant="primary" class="bg-(--event-color)" disabled={!canSubmit}>
 				{saving ? 'Creating…' : 'Create event'}
 			</Button>
 			{#if hasUnsavedGuest}
