@@ -15,7 +15,14 @@ endif
 $(MODULE_BINARY): Makefile go.mod *.go cmd/module/*.go $(ENTRYPOINT)
 	$(GO_BUILD_ENV) go build $(GO_BUILD_FLAGS) -o $(MODULE_BINARY) cmd/module/main.go
 
-lint:
+GOLANGCI_LINT_VERSION := v2.14.0
+
+# Mirrors the lint job in .github/workflows/ci.yaml.
+lint: $(ENTRYPOINT)
+	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run
+	go mod tidy -diff
+
+fmt:
 	gofmt -s -w .
 
 update:

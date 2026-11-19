@@ -94,7 +94,7 @@ func openStore(ctx context.Context, path string) (*store, error) {
 	}
 	s := &store{db: db}
 	if err := s.migrate(ctx); err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, err
 	}
 	return s, nil
@@ -118,11 +118,11 @@ func (s *store) migrate(ctx context.Context) error {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, migrations[i]); err != nil {
-			tx.Rollback()
+			_ = tx.Rollback()
 			return fmt.Errorf("applying migration %d: %w", i+1, err)
 		}
 		if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", i+1)); err != nil {
-			tx.Rollback()
+			_ = tx.Rollback()
 			return err
 		}
 		if err := tx.Commit(); err != nil {
@@ -228,7 +228,7 @@ func (s *store) CreateEventWithGuests(ctx context.Context, e Event, guests []Gue
 	if err != nil {
 		return Event{}, nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // no-op after Commit
 
 	event, err := createEvent(ctx, tx, e)
 	if err != nil {
@@ -348,7 +348,7 @@ func (s *store) FilterEvents(ctx context.Context, f EventFilter) ([]Event, error
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	events := []Event{}
 	for rows.Next() {
 		e, err := scanEvent(rows)
@@ -373,7 +373,7 @@ func (s *store) UpdateEventWithGuests(ctx context.Context, e Event, addGuests []
 	if err != nil {
 		return Event{}, nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }() // no-op after Commit
 
 	event, err := updateEvent(ctx, tx, e)
 	if err != nil {
@@ -542,7 +542,7 @@ func (s *store) ListGuests(ctx context.Context, eventID int64) ([]Guest, error) 
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	guests := []Guest{}
 	for rows.Next() {
 		g, err := scanGuest(rows)

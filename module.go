@@ -86,11 +86,11 @@ func NewServer(ctx context.Context, _ resource.Dependencies, rawConf resource.Co
 	isLocalCookie := &http.Cookie{Name: "is_local", Value: "true"}
 	m, err := vmodutils.NewWebModuleWithCookies(rawConf.ResourceName(), fs, logger, []*http.Cookie{isLocalCookie})
 	if err != nil {
-		st.Close()
+		_ = st.Close()
 		return nil, err
 	}
 	if err := m.Start(port); err != nil {
-		st.Close()
+		_ = st.Close()
 		return nil, err
 	}
 	return &server{Resource: m, slack: newSlackClient(conf.SlackBotToken), store: st}, nil
