@@ -142,6 +142,6 @@
 		</div>
 	</section>
 	<a href={resolve('/')} class="mt-auto mb-4">
-		<Button variant="outline">Check in</Button>
+		<Button variant="outline" disabled={isCapturing || isEnqueuing}>Check in</Button>
 	</a>
 </main>

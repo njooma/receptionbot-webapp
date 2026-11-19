@@ -100,7 +100,7 @@
 <!-- Clicking the backdrop (the dialog element itself, outside its content) closes it. -->
 <dialog
 	bind:this={dialog}
-	class="m-auto w-full max-w-lg border-4 border-double border-green-500 bg-black p-0 font-mono text-gray-300 backdrop:bg-black/70"
+	class="m-auto w-full max-w-lg border-4 border-double border-green-500 bg-black p-0 font-mono text-gray-400 backdrop:bg-black/70"
 	onclose={() => (open = false)}
 	onclick={(e) => e.target === dialog && dialog.close()}
 >
@@ -116,7 +116,7 @@
 		</header>
 
 		<dl class="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2">
-			<dt class="text-gray-500">Connection</dt>
+			<dt class="text-gray-400">Connection</dt>
 			<dd
 				class={connectionStatus === MachineConnectionEvent.CONNECTED
 					? 'text-green-500'
@@ -124,7 +124,7 @@
 			>
 				{connectionLabels[connectionStatus]}
 			</dd>
-			<dt class="text-gray-500">Version</dt>
+			<dt class="text-gray-400">Version</dt>
 			<dd>
 				{#if versionError}
 					<span class="text-red-400">{versionError}</span>
@@ -135,7 +135,7 @@
 		</dl>
 
 		<section>
-			<h3 class="mb-2 text-gray-500">Queue</h3>
+			<h3 class="mb-2 text-gray-400">Queue</h3>
 			{#if queueError}
 				<p class="text-sm text-red-400" role="alert">{queueError}</p>
 			{:else if !queue}
@@ -147,7 +147,7 @@
 					{#each jobs as job (job.job_id)}
 						<li class="flex justify-between gap-4 border-b border-gray-800 pb-2">
 							<span class={[job.state === 'active' && 'text-green-500']}>{describe(job)}</span>
-							<span class="text-sm text-gray-500">{progress(job)}</span>
+							<span class="text-sm text-gray-400">{progress(job)}</span>
 						</li>
 					{/each}
 				</ol>

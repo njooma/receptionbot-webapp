@@ -50,7 +50,7 @@
 	});
 </script>
 
-<div class="relative aspect-video w-full overflow-hidden bg-gray-900">
+<div class="relative aspect-video w-full overflow-hidden bg-gray-800">
 	<video
 		bind:this={video}
 		aria-label={label}

@@ -4,10 +4,18 @@
 	import HostPicker from '#lib/components/HostPicker.svelte';
 	import LabeledInput from '#lib/components/LabeledInput.svelte';
 	import { enqueueNameTag } from '#lib/drawbot.ts';
-	import { listSlackUsers, notifyHost, type SlackUser } from '#lib/receptionbot.ts';
+	import {
+		listSlackUsers,
+		listTodaysEvents,
+		notifyHost,
+		type ReceptionEvent,
+		type SlackUser
+	} from '#lib/receptionbot.ts';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 
+	let events = $state<ReceptionEvent[]>([]);
+	let eventsError = $state<string>();
 	let users = $state<SlackUser[]>([]);
 	let usersError = $state<string>();
 	let guestName = $state('');
@@ -23,6 +31,7 @@
 	let setupReminder = $state<HTMLDialogElement>();
 	let setupReminderOpen = $state(false);
 	const hasInput = $derived(!!guestName || !!hostQuery || !!host);
+	const hasEvents = $derived(events.length > 0);
 
 	// Once anything has been entered, clear the form after a minute without
 	// interaction so a half-finished check-in isn't left for the next guest.
@@ -63,6 +72,9 @@
 	}
 
 	$effect(() => {
+		listTodaysEvents({ isPublic: true })
+			.then((result: ReceptionEvent[]) => (events = result))
+			.catch((err: Error) => (eventsError = `Couldn't load events: ${err.message}`));
 		listSlackUsers()
 			.then((result: SlackUser[]) => (users = result))
 			.catch((err: Error) => (usersError = `Couldn't load the directory: ${err.message}`));
@@ -96,9 +108,54 @@
 />
 
 <main class="m-auto grid min-h-dvh w-3xl grid-rows-[1fr_auto_1fr]">
-	<!-- Equal 1fr rows above and below keep the heading and form centred on screen. -->
+	{#if events.length || eventsError}
+		<section class="pt-6">
+			{#if hasEvents}
+				<FlickerText text="Here for an event?" size="lg" />
+			{:else}
+				<h2 class="font-mono text-2xl text-green-500">Here for an event?</h2>
+			{/if}
+			{#if eventsError}
+				<p role="alert">{eventsError}</p>
+			{:else}
+				<ul class="mt-6 flex flex-row flex-wrap gap-4">
+					{#each events as event (event.id)}
+						<li>
+							{#if event.icon}
+								<a href={resolve('/event/[id]', { id: String(event.id) })} class="block">
+									<img
+										src="data:image/jpeg;base64,{event.icon}"
+										alt={event.name}
+										class="aspect-square w-45.25 object-cover"
+									/>
+								</a>
+							{:else}
+								<a
+									href={resolve('/event/[id]', { id: String(event.id) })}
+									class="flex aspect-square w-45.25 flex-col justify-center border-4 border-double border-(--event-color) p-2"
+									style:--event-color={event.primary_color ?? 'var(--color-green-500)'}
+								>
+									<p class="text-2xl text-(--event-color)">{event.name}</p>
+									<time datetime={event.starts_at} class="text-gray-400">
+										{new Date(event.starts_at).toLocaleTimeString([], {
+											hour: 'numeric',
+											minute: '2-digit'
+										})}
+									</time>
+								</a>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		</section>
+	{/if}
 	<div class="row-start-2">
-		<FlickerText text="Welcome" size="lg" />
+		{#if hasEvents}
+			<h1 class="font-mono text-2xl text-green-500">Welcome</h1>
+		{:else}
+			<FlickerText text="Welcome" size="lg" />
+		{/if}
 		{#if status === 'sent'}
 			<p class="pt-6 font-mono text-lg text-white" role="status">
 				Thanks, {guestName.trim()}! We've let {host?.real_name || host?.name} know you're here.

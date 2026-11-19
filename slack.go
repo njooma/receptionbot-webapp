@@ -18,21 +18,11 @@ const (
 )
 
 type slackUser struct {
-	ID          string
-	Name        string
-	RealName    string
-	DisplayName string
-	Image       string
-}
-
-func (u slackUser) toMap() map[string]interface{} {
-	return map[string]interface{}{
-		"id":           u.ID,
-		"name":         u.Name,
-		"real_name":    u.RealName,
-		"display_name": u.DisplayName,
-		"image":        u.Image,
-	}
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	RealName    string `json:"real_name"`
+	DisplayName string `json:"display_name"`
+	Image       string `json:"image"`
 }
 
 type slackClient struct {
@@ -50,7 +40,7 @@ func newSlackClient(token string) *slackClient {
 }
 
 // call POSTs a form-encoded request to a Slack Web API method and decodes the response into out.
-func (c *slackClient) call(ctx context.Context, method string, params url.Values, out interface{}) error {
+func (c *slackClient) call(ctx context.Context, method string, params url.Values, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+method, strings.NewReader(params.Encode()))
 	if err != nil {
 		return err
@@ -95,7 +85,7 @@ func (c *slackClient) Users(ctx context.Context) ([]slackUser, error) {
 		return c.users, nil
 	}
 
-	var users []slackUser
+	users := []slackUser{}
 	cursor := ""
 	for {
 		params := url.Values{"limit": {"200"}}

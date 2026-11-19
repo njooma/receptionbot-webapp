@@ -13,8 +13,8 @@
 	const variants: Record<Variant, string> = {
 		primary: 'text-black border-0 bg-green-500 enabled:hover:brightness-125',
 		secondary: 'text-black border-0 bg-pink-500 enabled:hover:brightness-125',
-		outline: 'border-gray-400 text-gray-300 enabled:hover:border-white enabled:hover:text-white',
-		ghost: 'border-transparent text-gray-300 enabled:hover:border-white enabled:hover:text-white'
+		outline: 'border-gray-400 text-gray-400 enabled:hover:border-white enabled:hover:text-white',
+		ghost: 'border-transparent text-gray-400 enabled:hover:border-white enabled:hover:text-white'
 	};
 </script>
 
