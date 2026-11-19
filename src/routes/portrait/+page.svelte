@@ -116,7 +116,11 @@
 		</div>
 		<div>
 			{#if capturedImageUrl}
-				<img src={capturedImageUrl} alt="Your captured portrait" class="-scale-x-100 transform" />
+				<img
+					src={capturedImageUrl}
+					alt="Your captured portrait"
+					class="aspect-video w-full -scale-x-100 transform bg-gray-800 object-cover"
+				/>
 				<div class="mt-2 flex flex-row gap-2">
 					<Button variant="secondary" disabled={isEnqueuing} onclick={() => retake()}>
 						Retake

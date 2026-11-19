@@ -86,18 +86,45 @@
 		};
 	});
 
-	/** Take a still of the current frame as a JPEG, unmirrored and at most 1280px on its long side. */
+	/**
+	 * Take a still of the current frame as a JPEG, unmirrored and at most 1280px on its long side.
+	 * The still is cropped to what the feed shows (it covers a 16:9 box), so it matches the
+	 * preview even when the camera delivers a different shape, e.g. a portrait frame on an iPad.
+	 */
 	export async function capture(): Promise<Blob> {
 		if (!video || status !== 'live' || !video.videoWidth) {
 			throw new Error('The camera is not ready yet.');
 		}
-		const scale = Math.min(1, MAX_CAPTURE_SIDE / Math.max(video.videoWidth, video.videoHeight));
+		const { videoWidth, videoHeight } = video;
+		// Center-crop the frame to the box's aspect ratio, like `object-cover` does.
+		const boxAspect = video.clientWidth / video.clientHeight || 16 / 9;
+		let sourceWidth = videoWidth;
+		let sourceHeight = videoHeight;
+		if (videoWidth / videoHeight > boxAspect) {
+			sourceWidth = videoHeight * boxAspect;
+		} else {
+			sourceHeight = videoWidth / boxAspect;
+		}
+		const sourceX = (videoWidth - sourceWidth) / 2;
+		const sourceY = (videoHeight - sourceHeight) / 2;
+
+		const scale = Math.min(1, MAX_CAPTURE_SIDE / Math.max(sourceWidth, sourceHeight));
 		const canvas = document.createElement('canvas');
-		canvas.width = Math.round(video.videoWidth * scale);
-		canvas.height = Math.round(video.videoHeight * scale);
+		canvas.width = Math.round(sourceWidth * scale);
+		canvas.height = Math.round(sourceHeight * scale);
 		const context = canvas.getContext('2d');
 		if (!context) throw new Error("Couldn't read the camera frame.");
-		context.drawImage(video, 0, 0, canvas.width, canvas.height);
+		context.drawImage(
+			video,
+			sourceX,
+			sourceY,
+			sourceWidth,
+			sourceHeight,
+			0,
+			0,
+			canvas.width,
+			canvas.height
+		);
 		return new Promise((resolve, reject) => {
 			canvas.toBlob(
 				(blob) => (blob ? resolve(blob) : reject(new Error("Couldn't encode the photo."))),
