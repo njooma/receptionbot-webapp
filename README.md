@@ -120,6 +120,20 @@ http://<machine-ip>:8888
 
 The port defaults to 8888 and can be configured via the `port` attribute in your component's config.
 
+### HTTPS
+
+Browsers only allow camera access on HTTPS pages (or `localhost`), so the module serves HTTPS automatically using the machine's own Viam certificate, a Let's Encrypt wildcard for `*.<location-id>.viam.cloud`. Viam keeps that hostname's DNS pointed at the machine's LAN addresses, so open the app at:
+
+```
+https://<machine-name>-main.<location-id>.viam.cloud:8888
+```
+
+The hostname is the one in the machine's connect URL, minus viam-server's `:8080` port. Using the IP address instead gives a certificate warning.
+
+The module reads the certificate from viam-server's cached cloud config (`~/.viam/cached_cloud_config_<part-id>.json`) and picks up renewals automatically. If it can't load a valid certificate, it logs a warning and serves plain HTTP instead.
+
+Over HTTPS, the browser blocks `http://` requests from the page, so the offline-mode `http://…:8080` signaling below won't work.
+
 ### Slack
 
 The component must be named `receptionbot` (see `RESOURCE_NAME` in `src/lib/receptionbot.ts`): the frontend calls its DoCommand to list Slack users and to DM a host when their guest arrives. The bot token stays in the machine config and is never sent to the browser.

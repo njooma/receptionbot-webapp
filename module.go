@@ -2,12 +2,14 @@ package receptionbotweb
 
 import (
 	"context"
+	"crypto/tls"
 	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"math"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -21,6 +23,7 @@ import (
 	"go.viam.com/rdk/components/generic"
 	"go.viam.com/rdk/logging"
 	"go.viam.com/rdk/resource"
+	rutils "go.viam.com/rdk/utils"
 )
 
 //go:embed all:dist
@@ -84,28 +87,82 @@ func NewServer(ctx context.Context, _ resource.Dependencies, rawConf resource.Co
 	}
 
 	isLocalCookie := &http.Cookie{Name: "is_local", Value: "true"}
-	m, err := vmodutils.NewWebModuleWithCookies(rawConf.ResourceName(), fs, logger, []*http.Cookie{isLocalCookie})
+	_, web, err := vmodutils.PrepInModuleServer(fs, logger.Sublogger("accessLog"), []*http.Cookie{isLocalCookie})
 	if err != nil {
 		_ = st.Close()
 		return nil, err
 	}
-	if err := m.Start(port); err != nil {
+	if err := serve(web, port, machineCert(logger), logger); err != nil {
 		_ = st.Close()
 		return nil, err
 	}
-	return &server{Resource: m, slack: newSlackClient(conf.SlackBotToken), store: st}, nil
+	return &server{
+		Named: rawConf.ResourceName().AsNamed(),
+		web:   web,
+		slack: newSlackClient(conf.SlackBotToken),
+		store: st,
+	}, nil
+}
+
+// machineCert returns a loader for the machine's viam.cloud certificate, or nil (meaning serve plain
+// HTTP) if it can't be loaded.
+func machineCert(logger logging.Logger) *certLoader {
+	partID := os.Getenv(rutils.MachinePartIDEnvVar)
+	if partID == "" {
+		logger.Warnf("%s is not set; serving the webapp over plain HTTP", rutils.MachinePartIDEnvVar)
+		return nil
+	}
+	certs, err := newCertLoader(cachedCloudConfigPath(partID), logger)
+	if err != nil {
+		logger.Warnw("couldn't load the machine's TLS certificate; serving the webapp over plain HTTP", "error", err)
+		return nil
+	}
+	return certs
+}
+
+// serve starts web on port, over TLS when certs is non-nil. The port is bound up front so a conflict
+// fails the resource instead of only showing up in the logs.
+func serve(web *http.Server, port int, certs *certLoader, logger logging.Logger) error {
+	if certs != nil {
+		web.TLSConfig = &tls.Config{GetCertificate: certs.GetCertificate, MinVersion: tls.VersionTLS12}
+	}
+
+	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
+	if err != nil {
+		return err
+	}
+	scheme := "http"
+	if certs != nil {
+		scheme = "https"
+	}
+	logger.Infof("serving webapp on %s://%s", scheme, ln.Addr())
+
+	go func() {
+		var err error
+		if certs != nil {
+			err = web.ServeTLS(ln, "", "")
+		} else {
+			err = web.Serve(ln)
+		}
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Errorf("webapp server stopped: %v", err)
+		}
+	}()
+	return nil
 }
 
 // server wraps the static web module and adds DoCommands the frontend uses to reach Slack,
 // so the bot token never leaves the machine.
 type server struct {
-	resource.Resource
+	resource.Named
+	resource.AlwaysRebuild
+	web   *http.Server
 	slack *slackClient
 	store *store
 }
 
 func (s *server) Close(ctx context.Context) error {
-	return errors.Join(s.Resource.Close(ctx), s.store.Close())
+	return errors.Join(s.web.Close(), s.store.Close())
 }
 
 // toResponse converts v into the plain map/slice/scalar shape DoCommand must return
