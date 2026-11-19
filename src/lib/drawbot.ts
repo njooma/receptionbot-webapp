@@ -49,7 +49,7 @@ export async function enqueuePortrait(photo: Blob, name?: string): Promise<Queue
 /** A job as summarised by the queue's `status` command. */
 export interface JobSummary {
 	job_id: string;
-	kind: 'portrait' | 'name_tag';
+	kind: 'portrait' | 'name_tag' | 'text';
 	name?: string;
 	state: 'queued' | 'active' | 'paused' | 'done' | 'failed' | 'canceled';
 	created_at: string;
@@ -66,9 +66,38 @@ export interface QueueStatus {
 	/** Jobs still to draw, in the order they'll run. */
 	waiting: JobSummary[];
 	finished: JobSummary[];
+	/**
+	 * Only present while jobs are waiting for a blank sheet, which happens only when the queue
+	 * has a `paper_finder`. Those jobs stay put until `resumeQueue` is called.
+	 */
+	needs_paper?: PaperWait[];
+}
+
+/**
+ * A kind of sheet the queue's paper finder couldn't find. Note the naming: `card` is the sheet
+ * portraits are drawn on, `name_tag` the one name tag and text jobs are written on.
+ */
+export interface PaperWait {
+	kind: 'card' | 'name_tag';
+	/** When the queue started waiting (RFC 3339); restarts on each `resumeQueue`. */
+	since: string;
+	/**
+	 * Set when the finder itself failed (e.g. it isn't calibrated) rather than just finding no
+	 * blank sheet; putting paper down won't fix that.
+	 */
+	error?: string;
 }
 
 export async function queueStatus(): Promise<QueueStatus> {
 	const client = await queueBot();
 	return (await client.doCommand({ status: {} })) as unknown as QueueStatus;
+}
+
+/**
+ * Tell the queue paper is down, so jobs waiting for a sheet look again. Returns the status
+ * afterwards; if there's still no sheet, `needs_paper` comes back once the queue has looked.
+ */
+export async function resumeQueue(): Promise<QueueStatus> {
+	const client = await queueBot();
+	return (await client.doCommand({ resume: {} })) as unknown as QueueStatus;
 }
