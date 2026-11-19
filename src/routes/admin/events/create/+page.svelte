@@ -1,9 +1,10 @@
 <script lang="ts">
 	import Button from '#lib/components/Button.svelte';
+	import EventDetailsFieldset from '#lib/components/EventDetailsFieldset.svelte';
 	import FlickerText from '#lib/components/FlickerText.svelte';
-	import HostPicker from '#lib/components/HostPicker.svelte';
 	import LabeledInput from '#lib/components/LabeledInput.svelte';
 	import { parseGuestCsv } from '#lib/csv.ts';
+	import { draftToEvent, emptyDraft, isDraftComplete } from '#lib/eventDetails.ts';
 	import {
 		createEvent,
 		listSlackUsers,
@@ -12,22 +13,10 @@
 		type SlackUser
 	} from '#lib/receptionbot.ts';
 
-	// Matches maxIconBytes on the server.
-	const MAX_ICON_BYTES = 256 * 1024;
-
 	let users = $state<SlackUser[]>([]);
 	let usersError = $state<string>();
 
-	let name = $state('');
-	let startsAtLocal = $state('');
-	let contact = $state<SlackUser>();
-	let contactQuery = $state('');
-	let isPublic = $state(true);
-	let useColor = $state(false);
-	let primaryColor = $state('#22c55e');
-	let iconFile = $state<File>();
-	let iconError = $state<string>();
-	const iconPreviewUrl = $derived(iconFile && URL.createObjectURL(iconFile));
+	let draft = $state(emptyDraft());
 
 	let guests = $state<NewEventGuest[]>([]);
 	let guestName = $state('');
@@ -41,52 +30,13 @@
 
 	// Text left in the guest fields would otherwise be silently dropped on submit.
 	const hasUnsavedGuest = $derived(!!guestName.trim() || !!guestEmail.trim());
-	const canSubmit = $derived(
-		!!name.trim() &&
-			!!startsAtLocal &&
-			!!contact &&
-			!iconError &&
-			!hasUnsavedGuest &&
-			status !== 'saving'
-	);
+	const canSubmit = $derived(isDraftComplete(draft) && !hasUnsavedGuest && status !== 'saving');
 
 	$effect(() => {
 		listSlackUsers()
 			.then((result: SlackUser[]) => (users = result))
 			.catch((err: Error) => (usersError = `Couldn't load the directory: ${err.message}`));
 	});
-
-	// Release the previous preview URL whenever the icon changes (and on unmount).
-	$effect(() => {
-		const url = iconPreviewUrl;
-		return () => {
-			if (url) URL.revokeObjectURL(url);
-		};
-	});
-
-	function onIconChange(event: Event & { currentTarget: HTMLInputElement }): void {
-		const file = event.currentTarget.files?.[0];
-		iconError = undefined;
-		iconFile = file;
-		if (file && file.size > MAX_ICON_BYTES) {
-			iconError = `Icons can be at most ${MAX_ICON_BYTES / 1024} KB; this one is ${Math.ceil(file.size / 1024)} KB.`;
-		}
-	}
-
-	function clearIcon(): void {
-		iconFile = undefined;
-		iconError = undefined;
-	}
-
-	function readAsBase64(file: File): Promise<string> {
-		return new Promise((resolve, reject) => {
-			const reader = new FileReader();
-			// The result is a data URL ("data:image/png;base64,..."); keep just the base64 payload.
-			reader.onload = () => resolve((reader.result as string).split(',', 2)[1] ?? '');
-			reader.onerror = () => reject(reader.error ?? new Error(`Couldn't read ${file.name}`));
-			reader.readAsDataURL(file);
-		});
-	}
 
 	async function onCsvChange(event: Event & { currentTarget: HTMLInputElement }): Promise<void> {
 		const input = event.currentTarget;
@@ -128,13 +78,7 @@
 	}
 
 	function reset(): void {
-		name = '';
-		startsAtLocal = '';
-		contact = undefined;
-		contactQuery = '';
-		isPublic = true;
-		useColor = false;
-		clearIcon();
+		draft = emptyDraft();
 		guests = [];
 		guestName = '';
 		guestEmail = '';
@@ -147,20 +91,11 @@
 
 	async function onsubmit(event: SubmitEvent): Promise<void> {
 		event.preventDefault();
-		if (!canSubmit || !contact) return;
+		if (!canSubmit) return;
 		status = 'saving';
 		submitError = undefined;
 		try {
-			const result = await createEvent({
-				name: name.trim(),
-				// datetime-local has no timezone; Date reads it as the browser's local time.
-				starts_at: new Date(startsAtLocal).toISOString(),
-				contact: contact.id,
-				is_public: isPublic,
-				primary_color: useColor ? primaryColor : null,
-				icon: iconFile ? await readAsBase64(iconFile) : null,
-				guests
-			});
+			const result = await createEvent({ ...(await draftToEvent(draft)), guests });
 			created = { event: result.event, guestCount: result.guests.length };
 			status = 'saved';
 		} catch (err) {
@@ -184,56 +119,7 @@
 		</div>
 	{:else}
 		<form class="flex flex-col gap-10" {onsubmit}>
-			<fieldset class="flex flex-col gap-6">
-				<legend class="pb-6 font-mono text-xl text-white">Details</legend>
-				<LabeledInput label="Event name" bind:value={name} required />
-				<LabeledInput label="Starts at" type="datetime-local" bind:value={startsAtLocal} required />
-				<HostPicker
-					label="Point of contact"
-					placeholder="Start typing a name"
-					{users}
-					bind:query={contactQuery}
-					onselect={(user) => (contact = user)}
-					disabled={!!usersError}
-					helpText={usersError}
-				/>
-				<label class="flex items-center gap-3 font-mono text-gray-400">
-					<input type="checkbox" bind:checked={isPublic} />
-					Public event
-				</label>
-				<div class="flex items-center gap-3 font-mono text-gray-400">
-					<label class="flex items-center gap-3">
-						<input type="checkbox" bind:checked={useColor} />
-						Primary color
-					</label>
-					<input
-						type="color"
-						bind:value={primaryColor}
-						disabled={!useColor}
-						aria-label="Primary color value"
-						class="disabled:opacity-40"
-					/>
-				</div>
-				<div class="flex flex-col gap-2 font-mono text-gray-400">
-					<label class="flex flex-col gap-2">
-						Icon (optional, up to {MAX_ICON_BYTES / 1024} KB)
-						<input type="file" accept="image/*" onchange={onIconChange} />
-					</label>
-					{#if iconFile}
-						<div class="flex items-center gap-4">
-							{#if iconPreviewUrl && !iconError}
-								<img src={iconPreviewUrl} alt="Icon preview" class="size-16 object-contain" />
-							{/if}
-							<Button type="button" variant="ghost" class="w-auto" onclick={clearIcon}>
-								Remove icon
-							</Button>
-						</div>
-					{/if}
-					{#if iconError}
-						<p class="text-sm text-red-400" role="alert">{iconError}</p>
-					{/if}
-				</div>
-			</fieldset>
+			<EventDetailsFieldset bind:draft {users} {usersError} />
 
 			<fieldset class="flex flex-col gap-6">
 				<legend class="pb-6 font-mono text-xl text-white">Guests</legend>

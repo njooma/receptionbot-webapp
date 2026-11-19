@@ -162,7 +162,15 @@
 	{:else if loadError}
 		<p class="font-mono text-red-400" role="alert">{loadError}</p>
 	{:else if event}
-		<h1 class="font-mono text-6xl font-black text-(--event-color)">{event.name}</h1>
+		<header class="flex items-start justify-between gap-4">
+			<h1 class="font-mono text-6xl font-black text-(--event-color)">{event.name}</h1>
+			<a
+				href={resolve('/admin/events/[id]/edit', { id: String(event.id) })}
+				class="mt-2 shrink-0 border border-gray-400 px-4 py-2 font-mono text-gray-400 hover:border-white hover:text-white"
+			>
+				Edit event
+			</a>
+		</header>
 
 		<LabeledInput label="Search" type="search" bind:value={query} autocomplete="off">
 			{#snippet start()}

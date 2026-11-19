@@ -340,6 +340,43 @@ func (s *server) DoCommand(ctx context.Context, cmd map[string]any) (map[string]
 		}
 		return toResponse(map[string]any{"event": event, "guests": guests})
 
+	case "update_event":
+		id, err := idArg(cmd, "id")
+		if err != nil {
+			return nil, err
+		}
+		var req struct {
+			Name     string    `json:"name"`
+			StartsAt time.Time `json:"starts_at"`
+			Contact  string    `json:"contact"`
+			// Required, unlike create_event, so a client that omits it can't silently make an event public.
+			IsPublic     *bool   `json:"is_public"`
+			PrimaryColor *string `json:"primary_color"`
+			// Base64 in the request; null or omitted removes the icon.
+			Icon []byte `json:"icon"`
+		}
+		if err := fromRequest(cmd, &req); err != nil {
+			return nil, err
+		}
+		if req.IsPublic == nil {
+			return nil, errors.New("update_event requires is_public")
+		}
+		event, err := s.store.UpdateEvent(ctx, Event{
+			ID:           id,
+			Name:         req.Name,
+			StartsAt:     req.StartsAt,
+			Contact:      req.Contact,
+			IsPublic:     *req.IsPublic,
+			PrimaryColor: req.PrimaryColor,
+			Icon:         req.Icon,
+		})
+		if errors.Is(err, ErrNotFound) {
+			return nil, fmt.Errorf("event %d not found", id)
+		} else if err != nil {
+			return nil, err
+		}
+		return toResponse(map[string]any{"event": event})
+
 	default:
 		return nil, fmt.Errorf("unknown command %v", cmd["command"])
 	}

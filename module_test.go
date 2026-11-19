@@ -507,3 +507,81 @@ func TestUpdateGuestCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdateEventCommand(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+	s := &server{store: st}
+
+	color := "#112233"
+	e, err := st.CreateEvent(ctx, Event{Name: "Launch", StartsAt: time.Now(), Contact: "U1", IsPublic: true, PrimaryColor: &color, Icon: []byte("old")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := st.AddGuest(ctx, Guest{EventID: e.ID, Name: "Ada"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	icon := []byte("new icon")
+	out, err := s.DoCommand(ctx, map[string]any{
+		"command":       "update_event",
+		"id":            float64(e.ID),
+		"name":          "Relaunch",
+		"starts_at":     "2026-12-01T17:00:00.000Z",
+		"contact":       "U2",
+		"is_public":     false,
+		"primary_color": "#ABCDEF",
+		"icon":          base64.StdEncoding.EncodeToString(icon),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := structpb.NewStruct(out); err != nil {
+		t.Fatalf("result is not protobuf-serializable: %v", err)
+	}
+	stored, err := st.GetEvent(ctx, e.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.Name != "Relaunch" || stored.Contact != "U2" || stored.IsPublic ||
+		stored.StartsAt.Format(time.RFC3339) != "2026-12-01T17:00:00Z" ||
+		stored.PrimaryColor == nil || *stored.PrimaryColor != "#abcdef" || !bytes.Equal(stored.Icon, icon) {
+		t.Errorf("unexpected event after update: %+v", stored)
+	}
+	if _, err := st.GetGuest(ctx, g.ID); err != nil {
+		t.Errorf("update should keep guests: %v", err)
+	}
+
+	// Null color and icon remove them.
+	if _, err := s.DoCommand(ctx, map[string]any{
+		"command": "update_event", "id": float64(e.ID), "name": "Relaunch", "starts_at": "2026-12-01T17:00:00Z",
+		"contact": "U2", "is_public": true, "primary_color": nil, "icon": nil,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if stored, err = st.GetEvent(ctx, e.ID); err != nil {
+		t.Fatal(err)
+	}
+	if stored.PrimaryColor != nil || stored.Icon != nil || !stored.IsPublic {
+		t.Errorf("expected color and icon removed and event public, got %+v", stored)
+	}
+
+	valid := func() map[string]any {
+		return map[string]any{"command": "update_event", "id": float64(e.ID), "name": "x", "starts_at": "2026-12-01T17:00:00Z", "contact": "U1", "is_public": true}
+	}
+	for name, change := range map[string]func(map[string]any){
+		"missing is_public": func(c map[string]any) { delete(c, "is_public") },
+		"blank name":        func(c map[string]any) { c["name"] = " " },
+		"bad time":          func(c map[string]any) { c["starts_at"] = "soon" },
+		"bad color":         func(c map[string]any) { c["primary_color"] = "red" },
+		"bad id":            func(c map[string]any) { c["id"] = "1" },
+		"missing event":     func(c map[string]any) { c["id"] = float64(999) },
+	} {
+		cmd := valid()
+		change(cmd)
+		if _, err := s.DoCommand(ctx, cmd); err == nil {
+			t.Errorf("%s: expected error", name)
+		}
+	}
+}

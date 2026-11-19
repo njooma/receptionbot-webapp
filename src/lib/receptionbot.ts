@@ -182,3 +182,17 @@ export async function createEvent(
 	}
 	return { event: result.event, guests: result.guests ?? [] };
 }
+
+export type EventUpdate = Omit<NewEvent, 'guests'>;
+
+/** Replaces an event's details (not its guests) and returns the stored event. */
+export async function updateEvent(id: number, update: EventUpdate): Promise<ReceptionEvent> {
+	const client = await receptionbot();
+	const result = (await client.doCommand({ command: 'update_event', id, ...update })) as {
+		event?: ReceptionEvent;
+	};
+	if (!result.event) {
+		throw new Error(`update_event returned no event for id ${id}`);
+	}
+	return result.event;
+}
