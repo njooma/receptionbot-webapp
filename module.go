@@ -210,6 +210,13 @@ func (s *server) DoCommand(ctx context.Context, cmd map[string]any) (map[string]
 		}
 		return map[string]any{"ok": true}, nil
 
+	case "list_events":
+		events, err := s.store.ListEvents(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return toResponse(map[string]any{"events": events})
+
 	case "list_todays_events":
 		loc, err := locationArg(cmd)
 		if err != nil {

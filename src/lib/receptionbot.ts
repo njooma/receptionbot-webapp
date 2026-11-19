@@ -62,6 +62,17 @@ export async function notifyHost(hostId: string, guestName: string): Promise<voi
 }
 
 /**
+ * List all the events stored in the database.
+ */
+export async function listEvents(): Promise<ReceptionEvent[]> {
+	const client = await receptionbot();
+	const result = (await client.doCommand({ command: 'list_events' })) as {
+		events?: ReceptionEvent[];
+	};
+	return result.events ?? [];
+}
+
+/**
  * Lists events starting today in the browser's timezone, ordered by start time.
  * Pass `isPublic` to only return public (`true`) or private (`false`) events.
  */

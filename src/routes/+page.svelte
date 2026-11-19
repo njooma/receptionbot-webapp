@@ -72,7 +72,7 @@
 	}
 
 	$effect(() => {
-		listTodaysEvents()
+		listTodaysEvents({ isPublic: true })
 			.then((result: ReceptionEvent[]) => (events = result))
 			.catch((err: Error) => (eventsError = `Couldn't load events: ${err.message}`));
 		listSlackUsers()
