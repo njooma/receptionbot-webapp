@@ -23,8 +23,14 @@
 </script>
 
 <main class="mx-auto mt-4 max-w-3xl">
-	<div class="my-4">
+	<div class="my-4 flex items-center justify-between gap-4">
 		<FlickerText size="lg" text="ADMIN" />
+		<a
+			href={resolve('/admin/events/create')}
+			class="shrink-0 border-0 bg-green-500 px-4 py-2 font-mono text-black hover:brightness-125"
+		>
+			+ New event
+		</a>
 	</div>
 	{#if eventsError}
 		<p class="text-red-400" role="alert">{eventsError}</p>

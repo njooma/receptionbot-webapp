@@ -9,9 +9,10 @@
 		createEvent,
 		listSlackUsers,
 		type NewEventGuest,
-		type ReceptionEvent,
 		type SlackUser
 	} from '#lib/receptionbot.ts';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 
 	let users = $state<SlackUser[]>([]);
 	let usersError = $state<string>();
@@ -24,13 +25,12 @@
 	let csvMessage = $state<string>();
 	let csvError = $state<string>();
 
-	let status = $state<'idle' | 'saving' | 'saved' | 'error'>('idle');
+	let saving = $state(false);
 	let submitError = $state<string>();
-	let created = $state<{ event: ReceptionEvent; guestCount: number }>();
 
 	// Text left in the guest fields would otherwise be silently dropped on submit.
 	const hasUnsavedGuest = $derived(!!guestName.trim() || !!guestEmail.trim());
-	const canSubmit = $derived(isDraftComplete(draft) && !hasUnsavedGuest && status !== 'saving');
+	const canSubmit = $derived(isDraftComplete(draft) && !hasUnsavedGuest && !saving);
 
 	$effect(() => {
 		listSlackUsers()
@@ -77,125 +77,105 @@
 		guests = guests.filter((_, i) => i !== index);
 	}
 
-	function reset(): void {
-		draft = emptyDraft();
-		guests = [];
-		guestName = '';
-		guestEmail = '';
-		csvMessage = undefined;
-		csvError = undefined;
-		status = 'idle';
-		submitError = undefined;
-		created = undefined;
-	}
-
 	async function onsubmit(event: SubmitEvent): Promise<void> {
 		event.preventDefault();
 		if (!canSubmit) return;
-		status = 'saving';
+		saving = true;
 		submitError = undefined;
+		let eventId: number;
 		try {
 			const result = await createEvent({ ...(await draftToEvent(draft)), guests });
-			created = { event: result.event, guestCount: result.guests.length };
-			status = 'saved';
+			eventId = result.event.id;
 		} catch (err) {
-			status = 'error';
 			submitError = `Couldn't create the event: ${(err as Error).message}`;
+			saving = false;
+			return;
 		}
+		// Stays "saving" through navigation so the button can't create a duplicate.
+		await goto(resolve('/admin/events/[id]', { id: String(eventId) }));
 	}
 </script>
 
 <main class="m-auto flex w-3xl flex-col gap-10 py-10">
 	<FlickerText text="New event" size="lg" />
 
-	{#if status === 'saved' && created}
-		<div class="flex flex-col gap-6" role="status">
-			<p class="font-mono text-lg text-white">
-				Created {created.event.name} with {created.guestCount} guest{created.guestCount === 1
-					? ''
-					: 's'}.
-			</p>
-			<Button variant="primary" onclick={reset}>Create another event</Button>
-		</div>
-	{:else}
-		<form class="flex flex-col gap-10" {onsubmit}>
-			<EventDetailsFieldset bind:draft {users} {usersError} />
+	<form class="flex flex-col gap-10" {onsubmit}>
+		<EventDetailsFieldset bind:draft {users} {usersError} />
 
-			<fieldset class="flex flex-col gap-6">
-				<legend class="pb-6 font-mono text-xl text-white">Guests</legend>
-				<div class="flex flex-col gap-2 font-mono text-gray-400">
-					<label class="flex flex-col gap-2">
-						Upload a CSV with Name and Email columns
-						<input type="file" accept=".csv,text/csv" onchange={onCsvChange} />
-					</label>
-					{#if csvMessage}
-						<p class="text-sm text-gray-400" role="status">{csvMessage}</p>
-					{/if}
-					{#if csvError}
-						<p class="text-sm text-red-400" role="alert">{csvError}</p>
-					{/if}
-				</div>
-
-				<div class="grid grid-cols-[1fr_1fr_auto] items-end gap-4">
-					<LabeledInput label="Guest name" bind:value={guestName} onkeydown={onGuestKeydown} />
-					<LabeledInput
-						label="Email (optional)"
-						type="email"
-						bind:value={guestEmail}
-						onkeydown={onGuestKeydown}
-					/>
-					<Button type="button" class="w-auto" disabled={!guestName.trim()} onclick={addGuest}>
-						Add guest
-					</Button>
-				</div>
-
-				{#if guests.length}
-					<table class="w-full font-mono text-gray-400">
-						<caption class="pb-2 text-left text-gray-400">
-							{guests.length} guest{guests.length === 1 ? '' : 's'}
-						</caption>
-						<thead class="text-left text-gray-400">
-							<tr>
-								<th class="py-2">Name</th>
-								<th class="py-2">Email</th>
-								<th><span class="sr-only">Actions</span></th>
-							</tr>
-						</thead>
-						<tbody>
-							{#each guests as guest, i (i)}
-								<tr class="border-t border-gray-800">
-									<td class="py-2">{guest.name}</td>
-									<td class="py-2">{guest.email ?? ''}</td>
-									<td class="py-2 text-right">
-										<Button
-											type="button"
-											variant="ghost"
-											class="w-auto"
-											onclick={() => removeGuest(i)}
-										>
-											Remove
-										</Button>
-									</td>
-								</tr>
-							{/each}
-						</tbody>
-					</table>
+		<fieldset class="flex flex-col gap-6">
+			<legend class="pb-6 font-mono text-xl text-white">Guests</legend>
+			<div class="flex flex-col gap-2 font-mono text-gray-400">
+				<label class="flex flex-col gap-2">
+					Upload a CSV with Name and Email columns
+					<input type="file" accept=".csv,text/csv" onchange={onCsvChange} />
+				</label>
+				{#if csvMessage}
+					<p class="text-sm text-gray-400" role="status">{csvMessage}</p>
 				{/if}
-			</fieldset>
-
-			<div class="flex flex-col gap-4">
-				<Button type="submit" variant="primary" disabled={!canSubmit}>
-					{status === 'saving' ? 'Creating…' : 'Create event'}
-				</Button>
-				{#if hasUnsavedGuest}
-					<p class="font-mono text-sm text-gray-400" role="status">
-						Add or clear the guest you've started typing before creating the event.
-					</p>
-				{/if}
-				{#if submitError}
-					<p class="font-mono text-sm text-red-400" role="alert">{submitError}</p>
+				{#if csvError}
+					<p class="text-sm text-red-400" role="alert">{csvError}</p>
 				{/if}
 			</div>
-		</form>
-	{/if}
+
+			<div class="grid grid-cols-[1fr_1fr_auto] items-end gap-4">
+				<LabeledInput label="Guest name" bind:value={guestName} onkeydown={onGuestKeydown} />
+				<LabeledInput
+					label="Email (optional)"
+					type="email"
+					bind:value={guestEmail}
+					onkeydown={onGuestKeydown}
+				/>
+				<Button type="button" class="w-auto" disabled={!guestName.trim()} onclick={addGuest}>
+					Add guest
+				</Button>
+			</div>
+
+			{#if guests.length}
+				<table class="w-full font-mono text-gray-400">
+					<caption class="pb-2 text-left text-gray-400">
+						{guests.length} guest{guests.length === 1 ? '' : 's'}
+					</caption>
+					<thead class="text-left text-gray-400">
+						<tr>
+							<th class="py-2">Name</th>
+							<th class="py-2">Email</th>
+							<th><span class="sr-only">Actions</span></th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each guests as guest, i (i)}
+							<tr class="border-t border-gray-800">
+								<td class="py-2">{guest.name}</td>
+								<td class="py-2">{guest.email ?? ''}</td>
+								<td class="py-2 text-right">
+									<Button
+										type="button"
+										variant="ghost"
+										class="w-auto"
+										onclick={() => removeGuest(i)}
+									>
+										Remove
+									</Button>
+								</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			{/if}
+		</fieldset>
+
+		<div class="flex flex-col gap-4">
+			<Button type="submit" variant="primary" disabled={!canSubmit}>
+				{saving ? 'Creating…' : 'Create event'}
+			</Button>
+			{#if hasUnsavedGuest}
+				<p class="font-mono text-sm text-gray-400" role="status">
+					Add or clear the guest you've started typing before creating the event.
+				</p>
+			{/if}
+			{#if submitError}
+				<p class="font-mono text-sm text-red-400" role="alert">{submitError}</p>
+			{/if}
+		</div>
+	</form>
 </main>
