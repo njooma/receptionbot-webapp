@@ -278,6 +278,39 @@ func (s *server) DoCommand(ctx context.Context, cmd map[string]any) (map[string]
 		}
 		return toResponse(map[string]any{"guest": guest})
 
+	case "update_guest":
+		guestID, err := idArg(cmd, "guest_id")
+		if err != nil {
+			return nil, err
+		}
+		var req struct {
+			Name  string  `json:"name"`
+			Email *string `json:"email"`
+			// Must be a JSON object (or null to clear it).
+			Extra map[string]any `json:"extra"`
+		}
+		if err := fromRequest(cmd, &req); err != nil {
+			return nil, err
+		}
+		existing, err := s.store.GetGuest(ctx, guestID)
+		if errors.Is(err, ErrNotFound) {
+			return nil, fmt.Errorf("guest %d not found", guestID)
+		} else if err != nil {
+			return nil, err
+		}
+		// Moving a guest between events isn't supported here, so keep their current event.
+		guest, err := s.store.UpdateGuest(ctx, Guest{
+			ID:      guestID,
+			EventID: existing.EventID,
+			Name:    req.Name,
+			Email:   req.Email,
+			Extra:   req.Extra,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return toResponse(map[string]any{"guest": guest})
+
 	case "create_event":
 		var req struct {
 			Name     string    `json:"name"`

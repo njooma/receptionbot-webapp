@@ -1,8 +1,10 @@
 <script lang="ts">
+	import Button from '#lib/components/Button.svelte';
 	import LabeledInput from '#lib/components/LabeledInput.svelte';
 	import {
 		getEvent,
 		getEventGuests,
+		updateGuest,
 		type EventGuest,
 		type ReceptionEvent
 	} from '#lib/receptionbot.ts';
@@ -18,9 +20,70 @@
 	let dialog = $state<HTMLDialogElement>();
 	let selected = $state<EventGuest>();
 
+	let editing = $state(false);
+	let saving = $state(false);
+	let saveError = $state<string>();
+	let editName = $state('');
+	let editEmail = $state('');
+	let editExtra = $state('');
+
 	function openGuest(guest: EventGuest): void {
 		selected = guest;
+		editing = false;
+		saveError = undefined;
 		dialog?.showModal();
+	}
+
+	function startEditing(): void {
+		if (!selected) return;
+		editName = selected.name;
+		editEmail = selected.email ?? '';
+		editExtra = selected.extra ? JSON.stringify(selected.extra, null, 2) : '';
+		saveError = undefined;
+		editing = true;
+	}
+
+	/** Parses the extra field: blank clears it, otherwise it must be a JSON object. */
+	function parseExtra(text: string): Record<string, unknown> | null {
+		if (!text.trim()) return null;
+		let parsed: unknown;
+		try {
+			parsed = JSON.parse(text);
+		} catch (err) {
+			throw new Error(`Extra isn't valid JSON: ${(err as Error).message}`, { cause: err });
+		}
+		if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+			throw new Error('Extra must be a JSON object, like {"shirt": "M"}.');
+		}
+		return Object.keys(parsed).length ? (parsed as Record<string, unknown>) : null;
+	}
+
+	async function onsubmit(e: SubmitEvent): Promise<void> {
+		e.preventDefault();
+		if (!selected) return;
+		saveError = undefined;
+		let extra: Record<string, unknown> | null;
+		try {
+			extra = parseExtra(editExtra);
+		} catch (err) {
+			saveError = (err as Error).message;
+			return;
+		}
+		saving = true;
+		try {
+			const updated = await updateGuest(selected.id, {
+				name: editName.trim(),
+				email: editEmail.trim() || null,
+				extra
+			});
+			guests = guests.map((guest) => (guest.id === updated.id ? updated : guest));
+			selected = updated;
+			editing = false;
+		} catch (err) {
+			saveError = `Couldn't save the guest: ${(err as Error).message}`;
+		} finally {
+			saving = false;
+		}
 	}
 
 	function formatExtraValue(value: unknown): string {
@@ -140,8 +203,10 @@
 								class={[
 									'py-3 text-right',
 									guest.checked_in_at ? 'text-green-500' : 'text-gray-400'
-								]}>{guest.checked_in_at ?? 'Not checked in'}</td
+								]}
 							>
+								{guest.checked_in_at ?? 'Not checked in'}
+							</td>
 						</tr>
 					{/each}
 				</tbody>
@@ -159,9 +224,61 @@
 	bind:this={dialog}
 	class="m-auto w-full max-w-lg border-4 border-double border-(--event-color) bg-black p-0 font-mono text-gray-400 backdrop:bg-black/70"
 	style:--event-color={event?.primary_color ?? 'var(--color-green-500)'}
-	onclick={(e) => e.target === dialog && dialog.close()}
+	onclick={(e) => e.target === dialog && !saving && dialog.close()}
+	oncancel={(e) => saving && e.preventDefault()}
 >
-	{#if selected}
+	{#if selected && editing}
+		<form class="flex flex-col gap-6 p-6" {onsubmit}>
+			<header class="flex items-center justify-between">
+				<h2 class="text-xl text-white">Edit guest</h2>
+				<button
+					type="button"
+					class="cursor-pointer self-start text-gray-400 hover:text-white disabled:cursor-not-allowed"
+					aria-label="Close"
+					disabled={saving}
+					onclick={() => dialog?.close()}
+				>
+					✕
+				</button>
+			</header>
+			<LabeledInput label="Name" bind:value={editName} required />
+			<LabeledInput label="Email (optional)" type="email" bind:value={editEmail} />
+			<label class="flex flex-col gap-2 text-gray-400 focus-within:text-white">
+				Extra (JSON object, optional)
+				<textarea
+					bind:value={editExtra}
+					rows="6"
+					spellcheck="false"
+					placeholder={'{"shirt": "M"}'}
+					class="border border-gray-400 bg-black p-2 text-white focus:border-white focus:outline-none"
+				></textarea>
+			</label>
+			<div class="flex gap-4">
+				<Button
+					type="button"
+					variant="ghost"
+					disabled={saving}
+					onclick={() => {
+						editing = false;
+						saveError = undefined;
+					}}
+				>
+					Cancel
+				</Button>
+				<Button
+					type="submit"
+					variant="primary"
+					class="bg-(--event-color)"
+					disabled={saving || !editName.trim()}
+				>
+					{saving ? 'Saving…' : 'Save'}
+				</Button>
+			</div>
+			{#if saveError}
+				<p class="text-sm text-red-400" role="alert">{saveError}</p>
+			{/if}
+		</form>
+	{:else if selected}
 		<div class="flex flex-col gap-6 p-6">
 			<header class="flex items-center justify-between">
 				<h2 class="text-xl text-white">Guest</h2>
@@ -169,8 +286,10 @@
 					type="button"
 					class="cursor-pointer self-start text-gray-400 hover:text-white"
 					aria-label="Close"
-					onclick={() => dialog?.close()}>✕</button
+					onclick={() => dialog?.close()}
 				>
+					✕
+				</button>
 			</header>
 			<dl class="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2">
 				<dt>Name</dt>
@@ -199,6 +318,7 @@
 					</dl>
 				</section>
 			{/if}
+			<Button type="button" onclick={startEditing}>Edit</Button>
 		</div>
 	{/if}
 </dialog>

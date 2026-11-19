@@ -1,4 +1,4 @@
-import { GenericComponentClient } from '@viamrobotics/sdk';
+import { GenericComponentClient, type JsonValue } from '@viamrobotics/sdk';
 import { getMachine } from './machine';
 
 /**
@@ -120,6 +120,30 @@ export async function checkInGuest(guestId: number): Promise<EventGuest> {
 	};
 	if (!result.guest) {
 		throw new Error(`check_in_guest returned no guest for id ${guestId}`);
+	}
+	return result.guest;
+}
+
+export interface GuestUpdate {
+	name: string;
+	email: string | null;
+	/** Null clears it. */
+	extra: Record<string, unknown> | null;
+}
+
+/** Replaces a guest's name, email, and extra details. Check-in state and event are unchanged. */
+export async function updateGuest(guestId: number, update: GuestUpdate): Promise<EventGuest> {
+	const client = await receptionbot();
+	const result = (await client.doCommand({
+		command: 'update_guest',
+		guest_id: guestId,
+		name: update.name,
+		email: update.email,
+		// Parsed from JSON text by the caller, so it's JSON-safe even though it's typed as unknown.
+		extra: update.extra as JsonValue
+	})) as { guest?: EventGuest };
+	if (!result.guest) {
+		throw new Error(`update_guest returned no guest for id ${guestId}`);
 	}
 	return result.guest;
 }

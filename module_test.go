@@ -439,3 +439,71 @@ func TestCheckInGuestCommand(t *testing.T) {
 		t.Errorf("expected not-found error, got %v", err)
 	}
 }
+
+func TestUpdateGuestCommand(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+	s := &server{store: st}
+
+	e, err := st.CreateEvent(ctx, Event{Name: "Launch", StartsAt: time.Now(), Contact: "U1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := st.AddGuest(ctx, Guest{EventID: e.ID, Name: "Ada"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CheckInGuest(ctx, g.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := s.DoCommand(ctx, map[string]any{
+		"command":  "update_guest",
+		"guest_id": float64(g.ID),
+		"name":     " Ada Lovelace ",
+		"email":    "ada@example.com",
+		"extra":    map[string]any{"shirt": "M", "vegetarian": true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := structpb.NewStruct(out); err != nil {
+		t.Fatalf("result is not protobuf-serializable: %v", err)
+	}
+	stored, err := st.GetGuest(ctx, g.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.Name != "Ada Lovelace" || stored.Email == nil || *stored.Email != "ada@example.com" ||
+		stored.Extra["shirt"] != "M" || stored.Extra["vegetarian"] != true {
+		t.Errorf("unexpected guest after update: %+v", stored)
+	}
+	if stored.EventID != e.ID || stored.CheckedInAt == nil {
+		t.Errorf("update should keep event and check-in, got %+v", stored)
+	}
+
+	// Null email and extra clear them.
+	if _, err := s.DoCommand(ctx, map[string]any{
+		"command": "update_guest", "guest_id": float64(g.ID), "name": "Ada", "email": nil, "extra": nil,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if stored, err = st.GetGuest(ctx, g.ID); err != nil {
+		t.Fatal(err)
+	}
+	if stored.Email != nil || stored.Extra != nil {
+		t.Errorf("expected email and extra cleared, got %+v", stored)
+	}
+
+	for name, cmd := range map[string]map[string]any{
+		"blank name":       {"guest_id": float64(g.ID), "name": " "},
+		"non-object extra": {"guest_id": float64(g.ID), "name": "Ada", "extra": []any{"x"}},
+		"missing guest":    {"guest_id": float64(999), "name": "Ada"},
+		"bad id":           {"guest_id": "1", "name": "Ada"},
+	} {
+		cmd["command"] = "update_guest"
+		if _, err := s.DoCommand(ctx, cmd); err == nil {
+			t.Errorf("%s: expected error", name)
+		}
+	}
+}
