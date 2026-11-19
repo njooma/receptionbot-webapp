@@ -180,19 +180,18 @@
 				</thead>
 				<tbody>
 					{#each filteredGuests as guest (guest.id)}
-						<!-- The button's ::after overlay stretches over the row, making the whole row clickable. -->
-						<tr class="relative border-b border-gray-800">
-							<td class="py-3">
-								<button
-									type="button"
-									class={[
-										'cursor-pointer text-left text-lg after:absolute after:inset-0',
-										guest.checked_in_at ? 'text-gray-400' : 'text-white hover:text-(--event-color)'
-									]}
-									onclick={() => openCheckIn(guest)}
-								>
-									{guest.name}
-								</button>
+						<tr
+							class="border-b border-gray-800 hover:cursor-pointer"
+							role="button"
+							onclick={() => openCheckIn(guest)}
+						>
+							<td
+								class={[
+									'py-3 text-left text-lg',
+									guest.checked_in_at ? 'text-gray-400' : 'text-white hover:text-(--event-color)'
+								]}
+							>
+								{guest.name}
 							</td>
 							<td class="py-3 text-right text-gray-400">{guest.email ?? ''}</td>
 						</tr>

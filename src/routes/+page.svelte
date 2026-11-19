@@ -135,7 +135,7 @@
 									class="flex aspect-square w-45.25 flex-col justify-center border-4 border-double border-(--event-color) p-2"
 									style:--event-color={event.primary_color ?? 'var(--color-green-500)'}
 								>
-									<p class="text-lg text-(--event-color)">{event.name}</p>
+									<p class="text-2xl text-(--event-color)">{event.name}</p>
 									<time datetime={event.starts_at} class="text-gray-400">
 										{new Date(event.starts_at).toLocaleTimeString([], {
 											hour: 'numeric',
