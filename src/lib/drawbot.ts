@@ -1,34 +1,23 @@
-import { CameraClient, GenericServiceClient } from '@viamrobotics/sdk';
+import { GenericServiceClient } from '@viamrobotics/sdk';
 import { getMachine } from './machine';
-
-/**
- * Name of the camera that captures the image.
- * Notably, this is not the webcam that is shown to the user.
- */
-const BUFFER_RESOURCE_NAME = 'visitor-photo';
 
 /**
  * Name of the resource that handles the reception queue.
  */
 const QUEUE_RESOURCE_NAME = 'reception-queue';
 
-async function portraitCam(): Promise<CameraClient> {
-	return new CameraClient(await getMachine(), BUFFER_RESOURCE_NAME);
-}
-
 async function queueBot(): Promise<GenericServiceClient> {
 	return new GenericServiceClient(await getMachine(), QUEUE_RESOURCE_NAME);
 }
 
-export async function capturePhoto(): Promise<void> {
-	const client = await portraitCam();
-	await client.doCommand({ capture: {} });
-}
-
-export async function latestImage(): Promise<Uint8Array> {
-	const client = await portraitCam();
-	const images = await client.getImages();
-	return images.images[0].image;
+/** Base64 of a blob's bytes, without the `data:` URL prefix. */
+function toBase64(blob: Blob): Promise<string> {
+	return new Promise((resolve, reject) => {
+		const reader = new FileReader();
+		reader.onload = () => resolve((reader.result as string).split(',', 2)[1]);
+		reader.onerror = () => reject(reader.error ?? new Error("Couldn't read the photo."));
+		reader.readAsDataURL(blob);
+	});
 }
 
 /** Returned by the queue for a newly added job. */
@@ -46,15 +35,14 @@ export async function enqueueNameTag(name: string): Promise<QueuedJob> {
 }
 
 /**
- * Queue a portrait of the photo currently held by the queue's `photo` camera (`visitor-photo`),
- * so call `capturePhoto` first. The queue turns the photo into strokes, keeps only those, and
- * clears the photo off the camera even if it's rejected. `name` is optional and just labels the job.
+ * Queue a portrait of `photo`, a still taken with this device's own camera. The queue turns the
+ * photo into strokes and keeps only those. `name` is optional and just labels the job.
  */
-export async function enqueuePortrait(name?: string): Promise<QueuedJob> {
+export async function enqueuePortrait(photo: Blob, name?: string): Promise<QueuedJob> {
 	const client = await queueBot();
 	const trimmed = name?.trim();
 	return (await client.doCommand({
-		enqueue_portrait: trimmed ? { name: trimmed } : {}
+		enqueue_portrait: { image_b64: await toBase64(photo), ...(trimmed && { name: trimmed }) }
 	})) as unknown as QueuedJob;
 }
 
