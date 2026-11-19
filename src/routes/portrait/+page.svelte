@@ -3,7 +3,7 @@
 	import CameraFeed from '#lib/components/CameraFeed.svelte';
 	import FaceGuide from '#lib/components/FaceGuide.svelte';
 	import FlickerText from '#lib/components/FlickerText.svelte';
-	import { enqueuePortrait, latestImage, capturePhoto as robotCapturePhoto } from '#lib/drawbot.ts';
+	import { enqueuePortrait } from '#lib/drawbot.ts';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -16,10 +16,11 @@
 	let isEnqueuing = $state(false);
 	let enqueueError = $state<string>();
 	let timeRemaining = $state(3);
-	let capturedImage = $state<Uint8Array>();
-	const capturedImageUrl = $derived(
-		capturedImage && URL.createObjectURL(new Blob([new Uint8Array(capturedImage)]))
-	);
+	let camera = $state<CameraFeed>();
+	let cameraLive = $state(false);
+	let captureError = $state<string>();
+	let capturedImage = $state<Blob>();
+	const capturedImageUrl = $derived(capturedImage && URL.createObjectURL(capturedImage));
 
 	// Release the previous object URL whenever the image changes (and on unmount).
 	$effect(() => {
@@ -31,13 +32,16 @@
 
 	async function capturePhoto(): Promise<void> {
 		isCapturing = true;
+		captureError = undefined;
 		try {
 			// Show 3, 2, 1 for a second each, then take the photo.
 			for (timeRemaining = 3; timeRemaining > 0; timeRemaining -= 1) {
 				await new Promise((resolve) => setTimeout(resolve, 1000));
 			}
-			await robotCapturePhoto();
-			capturedImage = await latestImage();
+			if (!camera) throw new Error('The camera is not ready yet.');
+			capturedImage = await camera.capture();
+		} catch (err) {
+			captureError = `Couldn't take the photo: ${(err as Error).message}`;
 		} finally {
 			isCapturing = false;
 		}
@@ -53,7 +57,7 @@
 			isEnqueuing = true;
 			enqueueError = undefined;
 			try {
-				await enqueuePortrait(page.state.guest);
+				await enqueuePortrait(capturedImage, page.state.guest);
 			} catch (err) {
 				// Stay on the page so the guest can see the error and try again.
 				enqueueError = `Couldn't queue your portrait: ${(err as Error).message}`;
@@ -114,17 +118,23 @@
 			{#if capturedImageUrl}
 				<img src={capturedImageUrl} alt="Your captured portrait" class="-scale-x-100 transform" />
 				<div class="mt-2 flex flex-row gap-2">
-					<Button variant="secondary" disabled={isEnqueuing} onclick={() => retake()}>Retake</Button
-					>
-					<Button variant="primary" disabled={isEnqueuing} onclick={() => drawPortrait()}
-						>Looks good!</Button
-					>
+					<Button variant="secondary" disabled={isEnqueuing} onclick={() => retake()}>
+						Retake
+					</Button>
+					<Button variant="primary" disabled={isEnqueuing} onclick={() => drawPortrait()}>
+						Looks good!
+					</Button>
 				</div>
 				{#if enqueueError}
 					<p class="mt-2 font-mono text-sm text-red-400" role="alert">{enqueueError}</p>
 				{/if}
 			{:else}
-				<CameraFeed name="webcam" label="Live preview of your portrait" mirror>
+				<CameraFeed
+					bind:this={camera}
+					bind:live={cameraLive}
+					label="Live preview of your portrait"
+					mirror
+				>
 					<FaceGuide />
 					{#if isCapturing}
 						<div class="absolute inset-0 flex items-center justify-center">
@@ -132,9 +142,17 @@
 						</div>
 					{/if}
 				</CameraFeed>
-				<Button class="mt-2" variant="primary" disabled={isCapturing} onclick={() => capturePhoto()}
-					>Take photo</Button
+				<Button
+					class="mt-2"
+					variant="primary"
+					disabled={isCapturing || !cameraLive}
+					onclick={() => capturePhoto()}
 				>
+					Take photo
+				</Button>
+				{#if captureError}
+					<p class="mt-2 font-mono text-sm text-red-400" role="alert">{captureError}</p>
+				{/if}
 				<div class="mt-2 text-center text-gray-300">
 					You will get a <span class="font-mono text-green-500">3 second</span> countdown
 				</div>
