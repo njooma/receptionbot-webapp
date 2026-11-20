@@ -69,13 +69,27 @@ export interface QueueStatus {
 	/** Jobs still to draw, in the order they'll run. */
 	waiting: JobSummary[];
 	finished: JobSummary[];
-	/** Only present while an operator has paused the queue; nothing starts until `resumeQueue`. */
-	paused?: { since: string };
+	/** Only present while the queue is paused; nothing starts until `resumeQueue`. */
+	paused?: QueuePause;
 	/**
 	 * Only present while jobs are waiting for a blank sheet, which happens only when the queue
 	 * has a `paper_finder`. Those jobs stay put until `resumeQueue` is called.
 	 */
 	needs_paper?: PaperWait[];
+}
+
+export interface QueuePause {
+	/** When the queue was paused (RFC 3339). */
+	since: string;
+	/**
+	 * Why: `operator` for a `pauseQueue`; otherwise the drawer's force guard stopped a job and the
+	 * queue paused itself. `excess_force` means the pen met the paper too early, which is what a cap
+	 * left on looks like; `pressing_too_hard` means too much force with the pen on the paper. The
+	 * job it stopped goes first (or resumes) on `resumeQueue`. Absent from queues that predate it.
+	 */
+	reason?: 'operator' | 'excess_force' | 'pressing_too_hard' | (string & {});
+	/** The drawer's own message for a force-guard pause, which says what to fix. */
+	error?: string;
 }
 
 /**
@@ -96,6 +110,15 @@ export interface PaperWait {
 export async function queueStatus(): Promise<QueueStatus> {
 	const client = await queueBot();
 	return (await client.doCommand({ status: {} })) as unknown as QueueStatus;
+}
+
+/**
+ * Drop one job for good. A job that's drawing is stopped where it is and its sheet is left as it
+ * is; the queue moves on to the next job. Fails if the job is already done, failed or canceled.
+ */
+export async function cancelJob(jobId: string): Promise<JobSummary> {
+	const client = await queueBot();
+	return (await client.doCommand({ cancel_job: { job_id: jobId } })) as unknown as JobSummary;
 }
 
 /**

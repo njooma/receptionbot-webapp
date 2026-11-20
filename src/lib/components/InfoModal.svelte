@@ -1,10 +1,18 @@
 <script lang="ts">
-	import { goHome, pauseQueue, resumeQueue, setManualMode, type JobSummary } from '#lib/drawbot.ts';
+	import {
+		cancelJob,
+		goHome,
+		pauseQueue,
+		resumeQueue,
+		setManualMode,
+		type JobSummary
+	} from '#lib/drawbot.ts';
 	import { getMachine } from '#lib/machine.ts';
 	import {
+		runControl as control,
 		describePaperWait,
-		queue as shared,
-		runControl as control
+		describePause,
+		queue as shared
 	} from '#lib/queueState.svelte.ts';
 	import { MachineConnectionEvent } from '@viamrobotics/sdk';
 
@@ -17,6 +25,10 @@
 	let dialog = $state<HTMLDialogElement>();
 	let version = $state<string>();
 	let versionError = $state<string>();
+	/** The job whose Cancel was pressed once and now asks to be pressed again. */
+	let confirming = $state<string>();
+	/** The job whose cancel request is in flight. */
+	let cancelling = $state<string>();
 
 	// The layout keeps the shared queue status fresh while connected.
 	const queue = $derived(shared.status);
@@ -55,6 +67,18 @@
 		void loadVersion();
 	}
 
+	// Canceling can't be undone, so the first press only arms it.
+	async function cancel(job: JobSummary): Promise<void> {
+		if (confirming !== job.job_id) {
+			confirming = job.job_id;
+			return;
+		}
+		confirming = undefined;
+		cancelling = job.job_id;
+		await control('cancel', () => cancelJob(job.job_id));
+		cancelling = undefined;
+	}
+
 	function describe(job: JobSummary): string {
 		const kind = { portrait: 'Portrait', name_tag: 'Name tag', text: 'Text' }[job.kind];
 		return job.name ? `${kind} for ${job.name}` : kind;
@@ -83,6 +107,7 @@
 	bind:this={dialog}
 	class="m-auto w-full max-w-lg border-4 border-double border-green-500 bg-black p-0 font-mono text-gray-400 backdrop:bg-black/70"
 	onclick={(e) => e.target === dialog && dialog.close()}
+	onclose={() => (confirming = undefined)}
 >
 	<div class="flex flex-col gap-6 p-6">
 		<header class="flex items-center justify-between">
@@ -180,9 +205,7 @@
 			{/each}
 			{#if paused}
 				<p class="text-sm text-yellow-400">
-					{manualMode
-						? 'Manual mode is on. Turn it off to resume.'
-						: `Paused since ${new Date(queue!.paused!.since).toLocaleTimeString()}.`}
+					{manualMode ? 'Manual mode is on. Turn it off to resume.' : describePause(queue!.paused!)}
 				</p>
 			{/if}
 			{#if controlError}
@@ -201,9 +224,34 @@
 			{:else}
 				<ol class="flex max-h-80 flex-col gap-2 overflow-y-auto">
 					{#each jobs as job (job.job_id)}
-						<li class="flex justify-between gap-4 border-b border-gray-800 pb-2">
-							<span class={[job.state === 'active' && 'text-green-500']}>{describe(job)}</span>
+						<li class="flex items-center gap-4 border-b border-gray-800 pb-2">
+							<span class={['flex-1', job.state === 'active' && 'text-green-500']}>
+								{describe(job)}
+							</span>
 							<span class="text-sm text-gray-400">{progress(job)}</span>
+							<button
+								type="button"
+								class={[
+									'cursor-pointer border px-2 text-sm disabled:cursor-not-allowed disabled:opacity-50',
+									confirming === job.job_id
+										? 'border-red-400 bg-red-400 text-black'
+										: 'border-gray-600 text-gray-400 hover:border-red-400 hover:text-red-400'
+								]}
+								aria-label={confirming === job.job_id
+									? `Confirm canceling ${describe(job)}`
+									: `Cancel ${describe(job)}`}
+								disabled={busy !== undefined}
+								onclick={() => cancel(job)}
+								onblur={() => confirming === job.job_id && (confirming = undefined)}
+							>
+								{#if cancelling === job.job_id}
+									Canceling…
+								{:else if confirming === job.job_id}
+									Cancel?
+								{:else}
+									Cancel
+								{/if}
+							</button>
 						</li>
 					{/each}
 				</ol>

@@ -1,9 +1,15 @@
-import { getManualMode, queueStatus, type PaperWait, type QueueStatus } from './drawbot';
+import {
+	getManualMode,
+	queueStatus,
+	type PaperWait,
+	type QueuePause,
+	type QueueStatus
+} from './drawbot';
 
 /** Delay between queue refreshes while polling. */
 const POLL_INTERVAL_MS = 1000;
 
-export type Control = 'pause' | 'resume' | 'home' | 'manual';
+export type Control = 'pause' | 'resume' | 'home' | 'manual' | 'cancel';
 
 /**
  * The queue's status, shared by everything that shows or controls it (the pause banner and the
@@ -68,13 +74,30 @@ export function pollQueue(): () => void {
 	};
 }
 
+/** What paused the queue, and what to do about it. */
+export function describePause(pause: QueuePause): string {
+	const since = formatTime(pause.since);
+	switch (pause.reason) {
+		case 'operator':
+		case undefined:
+			return `Paused by staff since ${since}.`;
+		case 'excess_force':
+			return `Stopped at ${since}: the pen touched down too early, so the cap is probably still on. Take it off, then resume.`;
+		case 'pressing_too_hard':
+			return `Stopped at ${since}: the pen pressed too hard on the paper. Check the sheet is lying flat and the paper height is right, then resume.`;
+		default:
+			return `Stopped at ${since}: ${pause.error ?? pause.reason}. Fix it, then resume.`;
+	}
+}
+
+function formatTime(rfc3339: string): string {
+	return new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' }).format(Date.parse(rfc3339));
+}
+
 export function describePaperWait(wait: PaperWait): string {
 	const sheets = wait.kind === 'card' ? 'portrait cards' : 'name tags';
 	if (wait.error) {
 		return `Couldn't look for ${sheets}: ${wait.error}. More paper won't fix this; check the paper finder, then resume.`;
 	}
-	const since = new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' }).format(
-		Date.parse(wait.since)
-	);
-	return `Out of ${sheets} since ${since}. Put more down, then resume.`;
+	return `Out of ${sheets} since ${formatTime(wait.since)}. Put more down, then resume.`;
 }
