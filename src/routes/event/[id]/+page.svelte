@@ -223,8 +223,10 @@
 					class="cursor-pointer self-start text-gray-400 hover:text-white disabled:cursor-not-allowed"
 					aria-label="Close"
 					disabled={checkingIn}
-					onclick={() => dialog?.close()}>✕</button
+					onclick={() => dialog?.close()}
 				>
+					✕
+				</button>
 			</header>
 			<div>
 				<p class="text-lg text-white">{selected.name}</p>
