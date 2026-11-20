@@ -1,10 +1,13 @@
-import { GenericServiceClient } from '@viamrobotics/sdk';
+import { ArmClient, GenericServiceClient } from '@viamrobotics/sdk';
 import { getMachine } from './machine';
 
 /**
  * Name of the resource that handles the reception queue.
  */
 const QUEUE_RESOURCE_NAME = 'reception-queue';
+
+/** Name of the arm the queue draws with; manual mode is set on it directly. */
+const ARM_RESOURCE_NAME = 'arm';
 
 async function queueBot(): Promise<GenericServiceClient> {
 	return new GenericServiceClient(await getMachine(), QUEUE_RESOURCE_NAME);
@@ -66,6 +69,8 @@ export interface QueueStatus {
 	/** Jobs still to draw, in the order they'll run. */
 	waiting: JobSummary[];
 	finished: JobSummary[];
+	/** Only present while an operator has paused the queue; nothing starts until `resumeQueue`. */
+	paused?: { since: string };
 	/**
 	 * Only present while jobs are waiting for a blank sheet, which happens only when the queue
 	 * has a `paper_finder`. Those jobs stay put until `resumeQueue` is called.
@@ -94,10 +99,35 @@ export async function queueStatus(): Promise<QueueStatus> {
 }
 
 /**
- * Tell the queue paper is down, so jobs waiting for a sheet look again. Returns the status
- * afterwards; if there's still no sheet, `needs_paper` comes back once the queue has looked.
+ * Stop the arm immediately, mid-stroke or mid-letter, and hold every job. An interrupted name tag
+ * goes back to the front of the queue; an interrupted portrait resumes from the stroke it was on.
+ */
+export async function pauseQueue(): Promise<QueueStatus> {
+	const client = await queueBot();
+	return (await client.doCommand({ pause: {} })) as unknown as QueueStatus;
+}
+
+/**
+ * Lift a pause, and let jobs waiting for a blank sheet look again. If there's still no sheet,
+ * `needs_paper` comes back once the queue has looked.
  */
 export async function resumeQueue(): Promise<QueueStatus> {
 	const client = await queueBot();
 	return (await client.doCommand({ resume: {} })) as unknown as QueueStatus;
+}
+
+/** Send the arm to its rest pose. The queue refuses unless it's paused. */
+export async function goHome(): Promise<void> {
+	const client = await queueBot();
+	await client.doCommand({ go_home: {} });
+}
+
+/** Whether the arm is in manual mode, where it can be moved by hand. */
+export async function getManualMode(): Promise<boolean> {
+	return new ArmClient(await getMachine(), ARM_RESOURCE_NAME).getManualMode();
+}
+
+/** Enter or leave manual mode. The arm refuses to enter it while it's moving. */
+export async function setManualMode(on: boolean): Promise<void> {
+	await new ArmClient(await getMachine(), ARM_RESOURCE_NAME).setManualMode(on);
 }
