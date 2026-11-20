@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { resumeQueue } from '#lib/drawbot.ts';
-	import { describePaperWait, queue, runControl } from '#lib/queueState.svelte.ts';
+	import { describePaperWait, describePause, queue, runControl } from '#lib/queueState.svelte.ts';
 
 	const paused = $derived(queue.status?.paused);
 	const needsPaper = $derived(queue.status?.needs_paper ?? []);
@@ -13,9 +13,7 @@
 	>
 		<div class="flex flex-1 flex-col gap-1">
 			{#if paused}
-				<p class="text-white">
-					Paused by staff since {new Date(paused.since).toLocaleTimeString()}.
-				</p>
+				<p class="text-white">{describePause(paused)}</p>
 				{#if queue.manualMode}
 					<p class="text-sm">Manual mode is on. Turn it off in System info to resume.</p>
 				{/if}

@@ -2,9 +2,10 @@
 	import { goHome, pauseQueue, resumeQueue, setManualMode, type JobSummary } from '#lib/drawbot.ts';
 	import { getMachine } from '#lib/machine.ts';
 	import {
+		runControl as control,
 		describePaperWait,
-		queue as shared,
-		runControl as control
+		describePause,
+		queue as shared
 	} from '#lib/queueState.svelte.ts';
 	import { MachineConnectionEvent } from '@viamrobotics/sdk';
 
@@ -180,9 +181,7 @@
 			{/each}
 			{#if paused}
 				<p class="text-sm text-yellow-400">
-					{manualMode
-						? 'Manual mode is on. Turn it off to resume.'
-						: `Paused since ${new Date(queue!.paused!.since).toLocaleTimeString()}.`}
+					{manualMode ? 'Manual mode is on. Turn it off to resume.' : describePause(queue!.paused!)}
 				</p>
 			{/if}
 			{#if controlError}
