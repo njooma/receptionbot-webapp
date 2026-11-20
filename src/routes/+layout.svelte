@@ -3,7 +3,9 @@
 	import Button from '#lib/components/Button.svelte';
 	import FlickerText from '#lib/components/FlickerText.svelte';
 	import InfoModal from '#lib/components/InfoModal.svelte';
+	import PauseBanner from '#lib/components/PauseBanner.svelte';
 	import { getMachine } from '#lib/machine.ts';
+	import { pollQueue } from '#lib/queueState.svelte.ts';
 	import { MachineConnectionEvent } from '@viamrobotics/sdk';
 	import type { LayoutProps } from './$types';
 	import './layout.css';
@@ -15,6 +17,12 @@
 
 	$effect(() => {
 		void connect();
+	});
+
+	// Keep the queue's status fresh while connected, for the pause banner and the info modal.
+	$effect(() => {
+		if (machineStatus !== MachineConnectionEvent.CONNECTED) return;
+		return pollQueue();
 	});
 
 	async function connect(): Promise<void> {
@@ -51,6 +59,7 @@
 {#if machineStatus === MachineConnectionEvent.CONNECTING || machineStatus === MachineConnectionEvent.DIALING || machineStatus === MachineConnectionEvent.RECONNECTING}
 	{@render statusMessage('Loading...')}
 {:else if machineStatus === MachineConnectionEvent.CONNECTED}
+	<PauseBanner />
 	{@render children()}
 {:else if machineStatus === MachineConnectionEvent.DISCONNECTING || machineStatus === MachineConnectionEvent.DISCONNECTED || machineStatus === MachineConnectionEvent.RECONNECTION_FAILED}
 	<div class="grid min-h-dvh place-content-center justify-items-center gap-6">

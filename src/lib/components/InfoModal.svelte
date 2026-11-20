@@ -1,6 +1,11 @@
 <script lang="ts">
-	import { queueStatus, type JobSummary, type QueueStatus } from '#lib/drawbot.ts';
+	import { goHome, pauseQueue, resumeQueue, setManualMode, type JobSummary } from '#lib/drawbot.ts';
 	import { getMachine } from '#lib/machine.ts';
+	import {
+		describePaperWait,
+		queue as shared,
+		runControl as control
+	} from '#lib/queueState.svelte.ts';
 	import { MachineConnectionEvent } from '@viamrobotics/sdk';
 
 	interface Props {
@@ -9,15 +14,19 @@
 
 	const { connectionStatus }: Props = $props();
 
-	/** Delay between queue refreshes while the dialog is open. */
-	const POLL_INTERVAL_MS = 1000;
-
 	let dialog = $state<HTMLDialogElement>();
-	let open = $state(false);
 	let version = $state<string>();
 	let versionError = $state<string>();
-	let queue = $state<QueueStatus>();
-	let queueError = $state<string>();
+
+	// The layout keeps the shared queue status fresh while connected.
+	const queue = $derived(shared.status);
+	const queueError = $derived(shared.error);
+	const manualMode = $derived(shared.manualMode);
+	const busy = $derived(shared.busy);
+	const controlError = $derived(shared.controlError);
+
+	const paused = $derived(queue?.paused !== undefined);
+	const needsPaper = $derived(queue?.needs_paper ?? []);
 
 	const connectionLabels: Record<MachineConnectionEvent, string> = {
 		[MachineConnectionEvent.CONNECTING]: 'Connecting',
@@ -31,25 +40,6 @@
 
 	const jobs = $derived(queue ? [...(queue.active ? [queue.active] : []), ...queue.waiting] : []);
 
-	// While open, fetch the version once and keep the queue fresh.
-	$effect(() => {
-		if (!open) return;
-		void loadVersion();
-		// Wait for each refresh to finish before scheduling the next, so slow
-		// responses can't pile up or land out of order.
-		let stopped = false;
-		let timeout: ReturnType<typeof setTimeout>;
-		const poll = async () => {
-			await loadQueue();
-			if (!stopped) timeout = setTimeout(poll, POLL_INTERVAL_MS);
-		};
-		void poll();
-		return () => {
-			stopped = true;
-			clearTimeout(timeout);
-		};
-	});
-
 	async function loadVersion(): Promise<void> {
 		try {
 			const { platform, version: v } = await (await getMachine()).getVersion();
@@ -60,22 +50,13 @@
 		}
 	}
 
-	async function loadQueue(): Promise<void> {
-		try {
-			queue = await queueStatus();
-			queueError = undefined;
-		} catch (err) {
-			queueError = `Couldn't load: ${(err as Error).message}`;
-		}
-	}
-
 	function show(): void {
 		dialog?.showModal();
-		open = true;
+		void loadVersion();
 	}
 
 	function describe(job: JobSummary): string {
-		const kind = job.kind === 'portrait' ? 'Portrait' : 'Name tag';
+		const kind = { portrait: 'Portrait', name_tag: 'Name tag', text: 'Text' }[job.kind];
 		return job.name ? `${kind} for ${job.name}` : kind;
 	}
 
@@ -101,7 +82,6 @@
 <dialog
 	bind:this={dialog}
 	class="m-auto w-full max-w-lg border-4 border-double border-green-500 bg-black p-0 font-mono text-gray-400 backdrop:bg-black/70"
-	onclose={() => (open = false)}
 	onclick={(e) => e.target === dialog && dialog.close()}
 >
 	<div class="flex flex-col gap-6 p-6">
@@ -111,8 +91,10 @@
 				type="button"
 				class="cursor-pointer self-start text-gray-400 hover:text-white"
 				aria-label="Close"
-				onclick={() => dialog?.close()}>✕</button
+				onclick={() => dialog?.close()}
 			>
+				✕
+			</button>
 		</header>
 
 		<dl class="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2">
@@ -133,6 +115,80 @@
 				{/if}
 			</dd>
 		</dl>
+
+		<section class="flex flex-col gap-2">
+			<h3 class="text-gray-400">Arm</h3>
+			<div class="flex flex-wrap gap-2">
+				{#if paused}
+					<button
+						type="button"
+						class="cursor-pointer border border-green-500 px-3 py-1 text-green-500 hover:bg-green-500 hover:text-black disabled:cursor-not-allowed disabled:opacity-50"
+						disabled={busy !== undefined || manualMode === true}
+						onclick={() => control('resume', resumeQueue)}
+					>
+						{busy === 'resume' ? 'Resuming…' : 'Resume'}
+					</button>
+					<button
+						type="button"
+						class="cursor-pointer border border-gray-500 px-3 py-1 text-white hover:bg-gray-500 hover:text-black disabled:cursor-not-allowed disabled:opacity-50"
+						disabled={busy !== undefined || manualMode === true}
+						onclick={() => control('home', goHome)}
+					>
+						{busy === 'home' ? 'Going home…' : 'Home'}
+					</button>
+					<button
+						type="button"
+						class={[
+							'cursor-pointer border px-3 py-1 disabled:cursor-not-allowed disabled:opacity-50',
+							manualMode
+								? 'border-yellow-400 bg-yellow-400 text-black'
+								: 'border-yellow-400 text-yellow-400 hover:bg-yellow-400 hover:text-black'
+						]}
+						aria-pressed={manualMode === true}
+						disabled={busy !== undefined || manualMode === undefined}
+						onclick={() => control('manual', () => setManualMode(!manualMode))}
+					>
+						{#if busy === 'manual'}
+							…
+						{:else}
+							Manual mode: {manualMode === undefined ? '?' : manualMode ? 'on' : 'off'}
+						{/if}
+					</button>
+				{:else}
+					<button
+						type="button"
+						class="cursor-pointer border border-red-400 px-3 py-1 text-red-400 hover:bg-red-400 hover:text-black disabled:cursor-not-allowed disabled:opacity-50"
+						disabled={busy !== undefined || !queue}
+						onclick={() => control('pause', pauseQueue)}
+					>
+						{busy === 'pause' ? 'Pausing…' : 'Pause'}
+					</button>
+					{#if needsPaper.length > 0}
+						<button
+							type="button"
+							class="cursor-pointer border border-green-500 px-3 py-1 text-green-500 hover:bg-green-500 hover:text-black disabled:cursor-not-allowed disabled:opacity-50"
+							disabled={busy !== undefined}
+							onclick={() => control('resume', resumeQueue)}
+						>
+							{busy === 'resume' ? 'Resuming…' : 'Paper is down'}
+						</button>
+					{/if}
+				{/if}
+			</div>
+			{#each needsPaper as wait (wait.kind)}
+				<p class="text-sm text-yellow-400" role="status">{describePaperWait(wait)}</p>
+			{/each}
+			{#if paused}
+				<p class="text-sm text-yellow-400">
+					{manualMode
+						? 'Manual mode is on. Turn it off to resume.'
+						: `Paused since ${new Date(queue!.paused!.since).toLocaleTimeString()}.`}
+				</p>
+			{/if}
+			{#if controlError}
+				<p class="text-sm text-red-400" role="alert">{controlError}</p>
+			{/if}
+		</section>
 
 		<section>
 			<h3 class="mb-2 text-gray-400">Queue</h3>
