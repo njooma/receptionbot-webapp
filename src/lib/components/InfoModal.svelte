@@ -7,6 +7,7 @@
 		resumeQueue,
 		setManualMode,
 		type JobSummary,
+		type PaperWait,
 		type QueueStatus
 	} from '#lib/drawbot.ts';
 	import { getMachine } from '#lib/machine.ts';
@@ -34,6 +35,7 @@
 	let controlError = $state<string>();
 
 	const paused = $derived(queue?.paused !== undefined);
+	const needsPaper = $derived(queue?.needs_paper ?? []);
 
 	const connectionLabels: Record<MachineConnectionEvent, string> = {
 		[MachineConnectionEvent.CONNECTING]: 'Connecting',
@@ -110,6 +112,15 @@
 	function show(): void {
 		dialog?.showModal();
 		open = true;
+	}
+
+	function describePaperWait(wait: PaperWait): string {
+		const sheets = wait.kind === 'card' ? 'portrait cards' : 'name tags';
+		if (wait.error) {
+			return `Couldn't look for ${sheets}: ${wait.error}. More paper won't fix this; check the paper finder, then resume.`;
+		}
+		const since = new Date(wait.since).toLocaleTimeString();
+		return `Out of ${sheets} since ${since}. Put more down, then resume.`;
 	}
 
 	function describe(job: JobSummary): string {
@@ -221,8 +232,21 @@
 					>
 						{busy === 'pause' ? 'Pausing…' : 'Pause'}
 					</button>
+					{#if needsPaper.length > 0}
+						<button
+							type="button"
+							class="cursor-pointer border border-green-500 px-3 py-1 text-green-500 hover:bg-green-500 hover:text-black disabled:cursor-not-allowed disabled:opacity-50"
+							disabled={busy !== undefined}
+							onclick={() => control('resume', resumeQueue)}
+						>
+							{busy === 'resume' ? 'Resuming…' : 'Paper is down'}
+						</button>
+					{/if}
 				{/if}
 			</div>
+			{#each needsPaper as wait (wait.kind)}
+				<p class="text-sm text-yellow-400" role="status">{describePaperWait(wait)}</p>
+			{/each}
 			{#if paused}
 				<p class="text-sm text-yellow-400">
 					{manualMode
