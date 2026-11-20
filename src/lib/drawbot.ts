@@ -113,6 +113,15 @@ export async function queueStatus(): Promise<QueueStatus> {
 }
 
 /**
+ * Drop one job for good. A job that's drawing is stopped where it is and its sheet is left as it
+ * is; the queue moves on to the next job. Fails if the job is already done, failed or canceled.
+ */
+export async function cancelJob(jobId: string): Promise<JobSummary> {
+	const client = await queueBot();
+	return (await client.doCommand({ cancel_job: { job_id: jobId } })) as unknown as JobSummary;
+}
+
+/**
  * Stop the arm immediately, mid-stroke or mid-letter, and hold every job. An interrupted name tag
  * goes back to the front of the queue; an interrupted portrait resumes from the stroke it was on.
  */

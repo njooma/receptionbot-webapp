@@ -9,7 +9,7 @@ import {
 /** Delay between queue refreshes while polling. */
 const POLL_INTERVAL_MS = 1000;
 
-export type Control = 'pause' | 'resume' | 'home' | 'manual';
+export type Control = 'pause' | 'resume' | 'home' | 'manual' | 'cancel';
 
 /**
  * The queue's status, shared by everything that shows or controls it (the pause banner and the
