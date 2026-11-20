@@ -1,16 +1,11 @@
 <script lang="ts">
-	import {
-		getManualMode,
-		goHome,
-		pauseQueue,
-		queueStatus,
-		resumeQueue,
-		setManualMode,
-		type JobSummary,
-		type PaperWait,
-		type QueueStatus
-	} from '#lib/drawbot.ts';
+	import { goHome, pauseQueue, resumeQueue, setManualMode, type JobSummary } from '#lib/drawbot.ts';
 	import { getMachine } from '#lib/machine.ts';
+	import {
+		describePaperWait,
+		queue as shared,
+		runControl as control
+	} from '#lib/queueState.svelte.ts';
 	import { MachineConnectionEvent } from '@viamrobotics/sdk';
 
 	interface Props {
@@ -19,20 +14,16 @@
 
 	const { connectionStatus }: Props = $props();
 
-	/** Delay between queue refreshes while the dialog is open. */
-	const POLL_INTERVAL_MS = 1000;
-
 	let dialog = $state<HTMLDialogElement>();
-	let open = $state(false);
 	let version = $state<string>();
 	let versionError = $state<string>();
-	let queue = $state<QueueStatus>();
-	let queueError = $state<string>();
-	/** The arm's manual mode, read only while paused; undefined when unknown. */
-	let manualMode = $state<boolean>();
-	/** The control whose request is in flight, so its button can show it. */
-	let busy = $state<'pause' | 'resume' | 'home' | 'manual'>();
-	let controlError = $state<string>();
+
+	// The layout keeps the shared queue status fresh while connected.
+	const queue = $derived(shared.status);
+	const queueError = $derived(shared.error);
+	const manualMode = $derived(shared.manualMode);
+	const busy = $derived(shared.busy);
+	const controlError = $derived(shared.controlError);
 
 	const paused = $derived(queue?.paused !== undefined);
 	const needsPaper = $derived(queue?.needs_paper ?? []);
@@ -49,25 +40,6 @@
 
 	const jobs = $derived(queue ? [...(queue.active ? [queue.active] : []), ...queue.waiting] : []);
 
-	// While open, fetch the version once and keep the queue fresh.
-	$effect(() => {
-		if (!open) return;
-		void loadVersion();
-		// Wait for each refresh to finish before scheduling the next, so slow
-		// responses can't pile up or land out of order.
-		let stopped = false;
-		let timeout: ReturnType<typeof setTimeout>;
-		const poll = async () => {
-			await loadQueue();
-			if (!stopped) timeout = setTimeout(poll, POLL_INTERVAL_MS);
-		};
-		void poll();
-		return () => {
-			stopped = true;
-			clearTimeout(timeout);
-		};
-	});
-
 	async function loadVersion(): Promise<void> {
 		try {
 			const { platform, version: v } = await (await getMachine()).getVersion();
@@ -78,49 +50,9 @@
 		}
 	}
 
-	async function loadQueue(): Promise<void> {
-		try {
-			queue = await queueStatus();
-			queueError = undefined;
-		} catch (err) {
-			queueError = `Couldn't load: ${(err as Error).message}`;
-		}
-		if (!queue?.paused) {
-			manualMode = undefined;
-			return;
-		}
-		try {
-			manualMode = await getManualMode();
-		} catch {
-			manualMode = undefined;
-		}
-	}
-
-	async function control(name: NonNullable<typeof busy>, action: () => Promise<unknown>) {
-		busy = name;
-		controlError = undefined;
-		try {
-			await action();
-		} catch (err) {
-			controlError = (err as Error).message;
-		} finally {
-			busy = undefined;
-		}
-		await loadQueue();
-	}
-
 	function show(): void {
 		dialog?.showModal();
-		open = true;
-	}
-
-	function describePaperWait(wait: PaperWait): string {
-		const sheets = wait.kind === 'card' ? 'portrait cards' : 'name tags';
-		if (wait.error) {
-			return `Couldn't look for ${sheets}: ${wait.error}. More paper won't fix this; check the paper finder, then resume.`;
-		}
-		const since = new Date(wait.since).toLocaleTimeString();
-		return `Out of ${sheets} since ${since}. Put more down, then resume.`;
+		void loadVersion();
 	}
 
 	function describe(job: JobSummary): string {
@@ -150,7 +82,6 @@
 <dialog
 	bind:this={dialog}
 	class="m-auto w-full max-w-lg border-4 border-double border-green-500 bg-black p-0 font-mono text-gray-400 backdrop:bg-black/70"
-	onclose={() => (open = false)}
 	onclick={(e) => e.target === dialog && dialog.close()}
 >
 	<div class="flex flex-col gap-6 p-6">
