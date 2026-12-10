@@ -32,6 +32,8 @@
 	let setupReminderOpen = $state(false);
 	const hasInput = $derived(!!guestName || !!hostQuery || !!host);
 	const hasEvents = $derived(events.length > 0);
+	let _showCheckinToggle = $state(false);
+	const showCheckinForm = $derived(!hasEvents || _showCheckinToggle);
 
 	// Once anything has been entered, clear the form after a minute without
 	// interaction so a half-finished check-in isn't left for the next guest.
@@ -111,9 +113,7 @@
 	{#if events.length || eventsError}
 		<section class="pt-6">
 			{#if hasEvents}
-				<FlickerText text="Here for an event?" size="lg" />
-			{:else}
-				<h2 class="font-mono text-2xl text-green-500">Here for an event?</h2>
+				<FlickerText text="Choose your event" size="lg" />
 			{/if}
 			{#if eventsError}
 				<p role="alert">{eventsError}</p>
@@ -151,44 +151,58 @@
 		</section>
 	{/if}
 	<div class="row-start-2">
-		{#if hasEvents}
-			<h1 class="font-mono text-2xl text-green-500">Welcome</h1>
-		{:else}
-			<FlickerText text="Welcome" size="lg" />
-		{/if}
-		{#if status === 'sent'}
-			<p class="pt-6 font-mono text-lg text-white" role="status">
-				Thanks, {guestName.trim()}! We've let {host?.real_name || host?.name} know you're here.
-			</p>
-		{:else}
-			<form class="flex flex-col gap-6 pt-6" {onsubmit}>
-				<LabeledInput label="Your name" bind:value={guestName} required />
-				<HostPicker
-					label="Who are you here to see?"
-					placeholder="Start typing a name"
-					{users}
-					bind:query={hostQuery}
-					onselect={(user) => (host = user)}
-					disabled={!!usersError}
-					helpText={usersError}
-				/>
-				<Button
-					type="submit"
-					variant="primary"
-					disabled={!host || !guestName.trim() || status === 'sending'}
-				>
-					{status === 'sending' ? 'Checking in…' : 'Check in'}
-				</Button>
-				{#if submitError}
-					<p class="font-mono text-sm text-red-400" role="alert">{submitError}</p>
-				{/if}
-			</form>
+		{#if showCheckinForm}
+			{#if hasEvents}
+				<h1 class="font-mono text-2xl text-green-500">Welcome</h1>
+			{:else}
+				<FlickerText text="Welcome" size="lg" />
+			{/if}
+			{#if status === 'sent'}
+				<p class="pt-6 font-mono text-lg text-white" role="status">
+					Thanks, {guestName.trim()}! We've let {host?.real_name || host?.name} know you're here.
+				</p>
+			{:else}
+				<form class="flex flex-col gap-6 pt-6" {onsubmit}>
+					<LabeledInput label="Your name" bind:value={guestName} required />
+					<HostPicker
+						label="Who are you here to see?"
+						placeholder="Start typing a name"
+						{users}
+						bind:query={hostQuery}
+						onselect={(user) => (host = user)}
+						disabled={!!usersError}
+						helpText={usersError}
+					/>
+					<Button
+						type="submit"
+						variant="primary"
+						disabled={!host || !guestName.trim() || status === 'sending'}
+					>
+						{status === 'sending' ? 'Checking in…' : 'Check in'}
+					</Button>
+					{#if submitError}
+						<p class="font-mono text-sm text-red-400" role="alert">{submitError}</p>
+					{/if}
+				</form>
+			{/if}
 		{/if}
 	</div>
 	{#if status !== 'sent'}
-		<a href={resolve('/portrait')} class="row-start-3 mb-4 self-end">
-			<Button variant="outline">Draw a portrait</Button>
-		</a>
+		<div class="row-start-3 mb-4 flex flex-row gap-4 self-end">
+			{#if hasEvents}
+				<Button
+					class="w-full"
+					variant="secondary"
+					onclick={() => (_showCheckinToggle = true)}
+					disabled={showCheckinForm}
+				>
+					Guest Check In
+				</Button>
+			{/if}
+			<a class="w-full" href={resolve('/portrait')}>
+				<Button variant="outline">Draw a portrait</Button>
+			</a>
+		</div>
 	{/if}
 </main>
 
