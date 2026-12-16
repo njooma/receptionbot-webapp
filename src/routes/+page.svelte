@@ -120,30 +120,23 @@
 			{:else}
 				<ul class="mt-6 flex flex-row flex-wrap gap-4">
 					{#each events as event (event.id)}
-						<li>
-							{#if event.icon}
-								<a href={resolve('/event/[id]', { id: String(event.id) })} class="block">
+						<li style:--event-color={event.primary_color ?? 'var(--color-green-500)'}>
+							<a href={resolve('/event/[id]', { id: String(event.id) })} class="block">
+								{#if event.icon}
 									<img
 										src="data:image/jpeg;base64,{event.icon}"
 										alt={event.name}
 										class="aspect-square w-45.25 object-cover"
 									/>
-								</a>
-							{:else}
-								<a
-									href={resolve('/event/[id]', { id: String(event.id) })}
-									class="flex aspect-square w-45.25 flex-col justify-center border-4 border-double border-(--event-color) p-2"
-									style:--event-color={event.primary_color ?? 'var(--color-green-500)'}
-								>
-									<p class="text-2xl text-(--event-color)">{event.name}</p>
-									<time datetime={event.starts_at} class="text-gray-400">
-										{new Date(event.starts_at).toLocaleTimeString([], {
-											hour: 'numeric',
-											minute: '2-digit'
-										})}
-									</time>
-								</a>
-							{/if}
+								{:else}
+									<div
+										class="event-tile flex aspect-square w-45.25 flex-col justify-center bg-linear-to-br from-(--event-color) to-(--event-color-to) p-2 text-(--event-text-color)"
+									>
+										<p class="font-mono text-2xl">{event.name}</p>
+									</div>
+								{/if}
+								<Button variant="outline" class="border-t-0">Check In</Button>
+							</a>
 						</li>
 					{/each}
 				</ul>
@@ -222,3 +215,31 @@
 		<Button variant="primary" onclick={() => setupReminder?.close()}>OK</Button>
 	</div>
 </dialog>
+
+<style>
+	.event-tile {
+		/* Black or white, whichever contrasts more with --event-color. Picks
+		   white when the WCAG relative luminance is below 0.179, the point where
+		   both options give equal contrast, so text always gets at least 4.5:1. */
+		--event-text-color: color(
+			from var(--event-color) srgb-linear
+				clamp(0, (0.179 - (0.2126 * r + 0.7152 * g + 0.0722 * b)) * 1000000, 1)
+				clamp(0, (0.179 - (0.2126 * r + 0.7152 * g + 0.0722 * b)) * 1000000, 1)
+				clamp(0, (0.179 - (0.2126 * r + 0.7152 * g + 0.0722 * b)) * 1000000, 1)
+		);
+		/* The opposite of the text color: white behind black text, black behind white text. */
+		--event-shade: color(
+			from var(--event-color) srgb-linear
+				clamp(0, (0.2126 * r + 0.7152 * g + 0.0722 * b - 0.179) * 1000000, 1)
+				clamp(0, (0.2126 * r + 0.7152 * g + 0.0722 * b - 0.179) * 1000000, 1)
+				clamp(0, (0.2126 * r + 0.7152 * g + 0.0722 * b - 0.179) * 1000000, 1)
+		);
+		/* Analogous hue 30° around the wheel, nudged slightly away from the text
+		   color so the hue shift can't reduce contrast at that end of the gradient. */
+		--event-color-to: color-mix(
+			in oklch,
+			oklch(from var(--event-color) l c calc(h + 30)),
+			var(--event-shade) 10%
+		);
+	}
+</style>
