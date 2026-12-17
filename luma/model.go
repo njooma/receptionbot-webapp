@@ -34,7 +34,7 @@ func (c *Config) Validate(path string) ([]string, []string, error) {
 }
 
 func init() {
-	resource.RegisterComponent(generic.API, Model,
+	resource.RegisterService(generic.API, Model,
 		resource.Registration[resource.Resource, *Config]{
 			Constructor: NewLuma,
 		},
@@ -66,13 +66,14 @@ type DoCommandKey string
 const (
 	ListCommands DoCommandKey = "list_commands"
 	ListEvents   DoCommandKey = "list_events"
+	GetEvent     DoCommandKey = "get_event"
 )
 
 func (l *luma) DoCommand(ctx context.Context, cmd map[string]any) (map[string]any, error) {
 	command, _ := cmd["command"].(string)
 	switch DoCommandKey(command) {
 	case ListCommands:
-		return map[string]any{"response": map[string]any{"commands": []DoCommandKey{ListEvents, ListCommands}}}, nil
+		return map[string]any{"response": map[string]any{"commands": []DoCommandKey{ListCommands, ListEvents, GetEvent}}}, nil
 	case ListEvents:
 		const tz = "America/New_York"
 		loc, err := time.LoadLocation(tz)
@@ -90,7 +91,26 @@ func (l *luma) DoCommand(ctx context.Context, cmd map[string]any) (map[string]an
 		if response.JSON200 == nil {
 			return nil, fmt.Errorf("luma list events: unexpected status %s: %s", response.Status(), response.Body)
 		}
-		return map[string]any{"events": response.JSON200.Entries}, nil
+		events := make([]any, 0, len(response.JSON200.Entries))
+		for _, entry := range response.JSON200.Entries {
+			event, err := entry.AsEvent()
+			if err != nil {
+				return nil, fmt.Errorf("luma list events: decoding event: %w", err)
+			}
+			e, err := event.AsEventForManage()
+			if err != nil {
+				return nil, fmt.Errorf("luma list events: decoding event: %w", err)
+			}
+			events = append(events, map[string]any{
+				"id":        e.Id,
+				"name":      e.Name,
+				"start_at":  e.StartAt.In(loc).Format(time.RFC3339),
+				"cover_url": e.CoverUrl,
+			})
+		}
+		return map[string]any{"events": events}, nil
+	case GetEvent:
+		return nil, nil
 	default:
 		return nil, fmt.Errorf("unknown command %v", cmd["command"])
 	}

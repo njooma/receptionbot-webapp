@@ -11,6 +11,8 @@ import (
 )
 
 func main() {
-	module.ModularMain(resource.APIModel{API: gComponent.API, Model: receptionbotweb.Model})
-	module.ModularMain(resource.APIModel{API: gService.API, Model: luma.Model})
+	module.ModularMain(
+		resource.APIModel{API: gComponent.API, Model: receptionbotweb.Model},
+		resource.APIModel{API: gService.API, Model: luma.Model},
+	)
 }
