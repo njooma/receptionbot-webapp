@@ -1,7 +1,9 @@
 <script lang="ts">
 	import {
 		cancelJob,
+		closeGripper,
 		goHome,
+		openGripper,
 		pauseQueue,
 		resumeQueue,
 		setManualMode,
@@ -34,6 +36,7 @@
 	const queue = $derived(shared.status);
 	const queueError = $derived(shared.error);
 	const manualMode = $derived(shared.manualMode);
+	const gripperClosed = $derived(shared.gripperClosed);
 	const busy = $derived(shared.busy);
 	const controlError = $derived(shared.controlError);
 
@@ -160,6 +163,20 @@
 						onclick={() => control('home', goHome)}
 					>
 						{busy === 'home' ? 'Going home…' : 'Home'}
+					</button>
+					<button
+						type="button"
+						class="cursor-pointer border border-gray-500 px-3 py-1 text-white hover:bg-gray-500 hover:text-black disabled:cursor-not-allowed disabled:opacity-50"
+						disabled={busy !== undefined || gripperClosed === undefined}
+						onclick={() => control('gripper', gripperClosed ? openGripper : closeGripper)}
+					>
+						{#if busy === 'gripper'}
+							{gripperClosed ? 'Opening gripper…' : 'Closing gripper…'}
+						{:else if gripperClosed === undefined}
+							Gripper: ?
+						{:else}
+							{gripperClosed ? 'Open gripper' : 'Close gripper'}
+						{/if}
 					</button>
 					<button
 						type="button"

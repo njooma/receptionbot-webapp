@@ -1,4 +1,4 @@
-import { ArmClient, GenericServiceClient } from '@viamrobotics/sdk';
+import { ArmClient, GenericServiceClient, GripperClient } from '@viamrobotics/sdk';
 import { getMachine } from './machine';
 
 /**
@@ -8,6 +8,9 @@ const QUEUE_RESOURCE_NAME = 'reception-queue';
 
 /** Name of the arm the queue draws with; manual mode is set on it directly. */
 const ARM_RESOURCE_NAME = 'arm';
+
+/** Name of the gripper that holds the pen. */
+const GRIPPER_RESOURCE_NAME = 'gripper';
 
 async function queueBot(): Promise<GenericServiceClient> {
 	return new GenericServiceClient(await getMachine(), QUEUE_RESOURCE_NAME);
@@ -153,4 +156,26 @@ export async function getManualMode(): Promise<boolean> {
 /** Enter or leave manual mode. The arm refuses to enter it while it's moving. */
 export async function setManualMode(on: boolean): Promise<void> {
 	await new ArmClient(await getMachine(), ARM_RESOURCE_NAME).setManualMode(on);
+}
+
+async function gripper(): Promise<GripperClient> {
+	return new GripperClient(await getMachine(), GRIPPER_RESOURCE_NAME);
+}
+
+/**
+ * Whether the gripper is closed. The gripper API can't report its jaw position directly, so
+ * this treats "holding something" (the pen) as closed and anything else as open.
+ */
+export async function isGripperClosed(): Promise<boolean> {
+	return (await gripper()).isHoldingSomething();
+}
+
+/** Open the gripper, releasing whatever it's holding, e.g. to swap the pen. */
+export async function openGripper(): Promise<void> {
+	await (await gripper()).open();
+}
+
+/** Close the gripper, e.g. on a freshly inserted pen. */
+export async function closeGripper(): Promise<void> {
+	await (await gripper()).grab();
 }

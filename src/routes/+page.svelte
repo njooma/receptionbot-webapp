@@ -27,6 +27,7 @@
 
 	const IDLE_TIMEOUT_MS = 60_000;
 	const SETUP_REMINDER_TIMEOUT_MS = 5 * 60_000;
+	const EVENTS_POLL_INTERVAL_MS = 5 * 60_000;
 
 	let setupReminder = $state<HTMLDialogElement>();
 	let setupReminderOpen = $state(false);
@@ -73,10 +74,30 @@
 		lastActivity = Date.now();
 	}
 
+	// Poll so events created or edited during the day (and the rollover to the
+	// next day) show up without reloading the kiosk. The interval only runs while
+	// this page is mounted, and polls are skipped (and results discarded) while
+	// anything is typed so the layout doesn't change under a guest.
 	$effect(() => {
-		listTodaysEvents({ isPublic: true })
-			.then((result: ReceptionEvent[]) => (events = result))
-			.catch((err: Error) => (eventsError = `Couldn't load events: ${err.message}`));
+		function loadEvents(force = false): void {
+			if (!force && hasInput) return;
+			listTodaysEvents({ isPublic: true })
+				.then((result: ReceptionEvent[]) => {
+					if (!force && hasInput) return;
+					events = result;
+					eventsError = undefined;
+				})
+				.catch((err: Error) => {
+					if (!force && hasInput) return;
+					eventsError = `Couldn't load events: ${err.message}`;
+				});
+		}
+		loadEvents(true);
+		const interval = setInterval(loadEvents, EVENTS_POLL_INTERVAL_MS);
+		return () => clearInterval(interval);
+	});
+
+	$effect(() => {
 		listSlackUsers()
 			.then((result: SlackUser[]) => (users = result))
 			.catch((err: Error) => (usersError = `Couldn't load the directory: ${err.message}`));

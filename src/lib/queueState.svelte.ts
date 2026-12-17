@@ -1,5 +1,6 @@
 import {
 	getManualMode,
+	isGripperClosed,
 	queueStatus,
 	type PaperWait,
 	type QueuePause,
@@ -9,7 +10,7 @@ import {
 /** Delay between queue refreshes while polling. */
 const POLL_INTERVAL_MS = 1000;
 
-export type Control = 'pause' | 'resume' | 'home' | 'manual' | 'cancel';
+export type Control = 'pause' | 'resume' | 'home' | 'manual' | 'gripper' | 'cancel';
 
 /**
  * The queue's status, shared by everything that shows or controls it (the pause banner and the
@@ -20,6 +21,8 @@ export const queue = $state<{
 	error?: string;
 	/** The arm's manual mode, read only while paused; undefined when unknown. */
 	manualMode?: boolean;
+	/** Whether the gripper is closed, read only while paused; undefined when unknown. */
+	gripperClosed?: boolean;
 	/** The control whose request is in flight, so its button can show it. */
 	busy?: Control;
 	controlError?: string;
@@ -34,13 +37,15 @@ export async function refreshQueue(): Promise<void> {
 	}
 	if (!queue.status?.paused) {
 		queue.manualMode = undefined;
+		queue.gripperClosed = undefined;
 		return;
 	}
-	try {
-		queue.manualMode = await getManualMode();
-	} catch {
-		queue.manualMode = undefined;
-	}
+	const [manualMode, gripperClosed] = await Promise.allSettled([
+		getManualMode(),
+		isGripperClosed()
+	]);
+	queue.manualMode = manualMode.status === 'fulfilled' ? manualMode.value : undefined;
+	queue.gripperClosed = gripperClosed.status === 'fulfilled' ? gripperClosed.value : undefined;
 }
 
 /** Run a control's request, showing it as busy, then refresh so the result shows at once. */
