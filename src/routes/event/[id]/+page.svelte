@@ -2,49 +2,50 @@
 	import Button from '#lib/components/Button.svelte';
 	import LabeledInput from '#lib/components/LabeledInput.svelte';
 	import { enqueueNameTag } from '#lib/drawbot.ts';
-	import {
-		checkInGuest,
-		getEvent,
-		getEventGuests,
-		type EventGuest,
-		type ReceptionEvent
-	} from '#lib/receptionbot.ts';
+	import type { Guest } from '#lib/luma/index.ts';
+	import { getEventNew, listGuests, type LumaEvent } from '#lib/receptionbot.ts';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 
-	let event = $state<ReceptionEvent>();
-	let guests = $state<EventGuest[]>([]);
+	let event = $state<LumaEvent>();
+	let guests = $state<Guest[]>([]);
 	let loading = $state(true);
 	let loadError = $state<string>();
 
 	let query = $state('');
 	let dialog = $state<HTMLDialogElement>();
-	let selected = $state<EventGuest>();
+	let selected = $state<Guest>();
 	let checkingIn = $state(false);
 	let lastActivity = $state(Date.now());
 
 	const IDLE_TIMEOUT_MS = 60_000;
 	let checkInError = $state<string>();
 
+	function getCheckInDate(guest: Guest): Temporal.Instant | null {
+		if (!guest.event_tickets.length) return null;
+		if (!guest.event_tickets[0].checked_in_at) return null;
+		return Temporal.Instant.from(guest.event_tickets[0].checked_in_at);
+	}
+
 	const filteredGuests = $derived.by(() => {
 		const q = query.trim().toLowerCase();
 		const matches = q
 			? guests.filter(
-					(guest) => guest.name.toLowerCase().includes(q) || guest.email?.toLowerCase().includes(q)
+					(guest) =>
+						guest.user_name?.toLowerCase().includes(q) || guest.user_email.toLowerCase().includes(q)
 				)
 			: guests;
-		// Checked-in guests go last; the sort is stable, so each group keeps the server's name order.
-		return matches.toSorted((a, b) => Number(!!a.checked_in_at) - Number(!!b.checked_in_at));
+		return matches;
 	});
 
 	// Re-runs when navigating between events, since it reads page.params.id.
 	$effect(() => {
-		const id = Number(page.params.id);
+		const id = page.params.id;
 		event = undefined;
 		guests = [];
 		loadError = undefined;
-		if (!Number.isInteger(id)) {
+		if (!id) {
 			loading = false;
 			loadError = `"${page.params.id}" isn't a valid event ID.`;
 			return;
@@ -53,7 +54,7 @@
 		// Ignore a slow response for an event we've already navigated away from.
 		let cancelled = false;
 		loading = true;
-		Promise.all([getEvent(id), getEventGuests(id)])
+		Promise.all([getEventNew(id), listGuests(id)])
 			.then(([loadedEvent, loadedGuests]) => {
 				if (cancelled) return;
 				event = loadedEvent;
@@ -70,7 +71,7 @@
 		};
 	});
 
-	function openCheckIn(guest: EventGuest): void {
+	function openCheckIn(guest: Guest): void {
 		selected = guest;
 		checkInError = undefined;
 		dialog?.showModal();
@@ -81,21 +82,19 @@
 		if (!selected) return;
 		const guest = selected;
 		checkingIn = true;
-		checkInError = undefined;
-		try {
-			// Check in first: it's idempotent, so if printing then fails, retrying is safe.
-			await checkInGuest(guest.id);
-		} catch (err) {
-			checkInError = `Couldn't check you in: ${(err as Error).message}`;
-			checkingIn = false;
-			return;
-		}
 		try {
 			// The name tag only has room for a first name.
-			await enqueueNameTag(guest.name.trim().split(/\s+/)[0]);
+			const firstName = guest.user_first_name?.trim();
+			if (!firstName) {
+				return;
+			}
+			await enqueueNameTag(firstName);
 			dialog?.close();
 			// No host is set, so the portrait page won't claim anyone was notified.
-			await goto(resolve('/portrait'), { state: { guest: guest.name }, persistState: true });
+			await goto(resolve('/portrait'), {
+				state: { guest: guest.user_name ?? undefined },
+				persistState: true
+			});
 		} catch (err) {
 			checkInError = `Couldn't print your name tag: ${(err as Error).message}`;
 		} finally {
@@ -145,7 +144,7 @@
 
 <main
 	class="m-auto flex min-h-dvh w-3xl flex-col gap-6 pt-20"
-	style:--event-color={event?.primary_color ?? 'var(--color-green-500)'}
+	style:--event-color="var(--color-green-500)"
 >
 	{#if loading}
 		<p class="font-mono text-gray-400" role="status">Loading…</p>
@@ -188,12 +187,12 @@
 							<td
 								class={[
 									'py-3 text-left text-lg',
-									guest.checked_in_at ? 'text-gray-400' : 'text-white hover:text-(--event-color)'
+									getCheckInDate(guest) ? 'text-white hover:text-(--event-color)' : 'text-gray-400'
 								]}
 							>
-								{guest.name}
+								{guest.user_name}
 							</td>
-							<td class="py-3 text-right text-gray-400">{guest.email ?? ''}</td>
+							<td class="py-3 text-right text-gray-400">{guest.user_email ?? ''}</td>
 						</tr>
 					{/each}
 				</tbody>
@@ -210,7 +209,7 @@
 <dialog
 	bind:this={dialog}
 	class="m-auto w-full max-w-lg border-4 border-double border-(--event-color) bg-black p-0 font-mono text-gray-400 backdrop:bg-black/70"
-	style:--event-color={event?.primary_color ?? 'var(--color-green-500)'}
+	style:--event-color="var(--color-green-500)"
 	onclick={(e) => e.target === dialog && !checkingIn && dialog.close()}
 	oncancel={(e) => checkingIn && e.preventDefault()}
 >
@@ -229,16 +228,24 @@
 				</button>
 			</header>
 			<div>
-				<p class="text-lg text-white">{selected.name}</p>
-				{#if selected.email}
-					<p>{selected.email}</p>
+				<p class="text-lg text-white">{selected.user_name}</p>
+				{#if selected.user_email}
+					<p>{selected.user_email}</p>
 				{/if}
 			</div>
-			<Button type="submit" variant="primary" class="bg-(--event-color)" disabled={checkingIn}>
+			<Button
+				type="submit"
+				variant="primary"
+				class="bg-(--event-color)"
+				disabled={checkingIn || !getCheckInDate(selected)}
+			>
 				{checkingIn ? 'Checking in…' : 'Submit'}
 			</Button>
 			{#if checkInError}
 				<p class="text-sm text-red-400" role="alert">{checkInError}</p>
+			{/if}
+			{#if !getCheckInDate(selected)}
+				<p class="text-sm text-red-400" role="alert">Please check in a the front desk.</p>
 			{/if}
 		</form>
 	{/if}

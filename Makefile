@@ -48,14 +48,21 @@ module: test module.tar.gz
 
 all: test module.tar.gz
 
+.PHONY: setup
 setup:
 	go get github.com/erh/vmodutils@latest
 	go mod tidy
 	npm ci
 
+.PHONY: clean
 clean:
 	rm -rf dist bin module.tar.gz
 
 $(ENTRYPOINT): package-lock.json vite.config.ts
 	npm ci
 	npm run build
+
+.PHONY: generate_luma_api
+generate_luma_api:
+	curl -fsSL https://public-api.luma.com/openapi.json -o luma/openapi.json
+	go generate ./luma/... && npm run generate:luma

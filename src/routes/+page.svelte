@@ -6,15 +6,15 @@
 	import { enqueueNameTag } from '#lib/drawbot.ts';
 	import {
 		listSlackUsers,
-		listTodaysEvents,
+		listTodaysEventsNew,
 		notifyHost,
-		type ReceptionEvent,
+		type LumaEvent,
 		type SlackUser
 	} from '#lib/receptionbot.ts';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 
-	let events = $state<ReceptionEvent[]>([]);
+	let events = $state<LumaEvent[]>([]);
 	let eventsError = $state<string>();
 	let users = $state<SlackUser[]>([]);
 	let usersError = $state<string>();
@@ -81,8 +81,8 @@
 	$effect(() => {
 		function loadEvents(force = false): void {
 			if (!force && hasInput) return;
-			listTodaysEvents({ isPublic: true })
-				.then((result: ReceptionEvent[]) => {
+			listTodaysEventsNew()
+				.then((result) => {
 					if (!force && hasInput) return;
 					events = result;
 					eventsError = undefined;
@@ -141,11 +141,11 @@
 			{:else}
 				<ul class="mt-6 flex flex-row flex-wrap gap-4">
 					{#each events as event (event.id)}
-						<li style:--event-color={event.primary_color ?? 'var(--color-green-500)'}>
+						<li style:--event-color="var(--color-green-500)">
 							<a href={resolve('/event/[id]', { id: String(event.id) })} class="block">
-								{#if event.icon}
+								{#if event.cover_url}
 									<img
-										src="data:image/jpeg;base64,{event.icon}"
+										src={event.cover_url}
 										alt={event.name}
 										class="aspect-square w-45.25 object-cover"
 									/>
