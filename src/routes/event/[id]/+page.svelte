@@ -4,6 +4,7 @@
 	import { enqueueNameTag } from '#lib/drawbot.ts';
 	import type { Guest } from '#lib/luma/index.ts';
 	import { getEventNew, listGuests, type LumaEvent } from '#lib/receptionbot.ts';
+	import { getSalientColorFromUrl } from '#lib/salientColor.ts';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -12,6 +13,11 @@
 	let guests = $state<Guest[]>([]);
 	let loading = $state(true);
 	let loadError = $state<string>();
+
+	const DEFAULT_EVENT_COLOR = 'var(--color-green-500)';
+	// Give up on the cover image after this long so a slow CDN can't hold the page on "Loading…".
+	const COVER_COLOR_TIMEOUT_MS = 5_000;
+	let eventColor = $state(DEFAULT_EVENT_COLOR);
 
 	let query = $state('');
 	let dialog = $state<HTMLDialogElement>();
@@ -39,36 +45,66 @@
 		return matches;
 	});
 
+	/**
+	 * Resolves to the most vivid color in the event's cover image, or the default if there's no
+	 * cover or it can't be read in time (e.g. the CDN is slow or doesn't allow cross-origin reads).
+	 * Never rejects, so a bad cover image can't stop the page from loading.
+	 */
+	async function loadEventColor(event: LumaEvent, signal: AbortSignal): Promise<string> {
+		if (!event.cover_url) return DEFAULT_EVENT_COLOR;
+		try {
+			const { hex } = await getSalientColorFromUrl(
+				event.cover_url,
+				{},
+				{ signal: AbortSignal.any([signal, AbortSignal.timeout(COVER_COLOR_TIMEOUT_MS)]) }
+			);
+			return hex;
+		} catch (err) {
+			if (!signal.aborted) console.warn("Couldn't read event cover color", err);
+			return DEFAULT_EVENT_COLOR;
+		}
+	}
+
 	// Re-runs when navigating between events, since it reads page.params.id.
 	$effect(() => {
 		const id = page.params.id;
 		event = undefined;
 		guests = [];
 		loadError = undefined;
+		eventColor = DEFAULT_EVENT_COLOR;
 		if (!id) {
 			loading = false;
 			loadError = `"${page.params.id}" isn't a valid event ID.`;
 			return;
 		}
 
-		// Ignore a slow response for an event we've already navigated away from.
-		let cancelled = false;
+		// Ignore a slow response for an event we've already navigated away from, and stop
+		// fetching its cover image.
+		const controller = new AbortController();
+		const { signal } = controller;
 		loading = true;
-		Promise.all([getEventNew(id), listGuests(id)])
-			.then(([loadedEvent, loadedGuests]) => {
-				if (cancelled) return;
+		// The cover color is fetched as soon as the event arrives, in parallel with the guest list,
+		// and the page stays in its loading state until both have settled.
+		Promise.all([
+			getEventNew(id).then(async (loadedEvent) => ({
+				loadedEvent,
+				color: await loadEventColor(loadedEvent, signal)
+			})),
+			listGuests(id)
+		])
+			.then(([{ loadedEvent, color }, loadedGuests]) => {
+				if (signal.aborted) return;
 				event = loadedEvent;
+				eventColor = color;
 				guests = loadedGuests;
 			})
 			.catch((err: Error) => {
-				if (!cancelled) loadError = `Couldn't load the event: ${err.message}`;
+				if (!signal.aborted) loadError = `Couldn't load the event: ${err.message}`;
 			})
 			.finally(() => {
-				if (!cancelled) loading = false;
+				if (!signal.aborted) loading = false;
 			});
-		return () => {
-			cancelled = true;
-		};
+		return () => controller.abort();
 	});
 
 	function openCheckIn(guest: Guest): void {
@@ -142,10 +178,7 @@
 	</a>
 </nav>
 
-<main
-	class="m-auto flex min-h-dvh w-3xl flex-col gap-6 pt-20"
-	style:--event-color="var(--color-green-500)"
->
+<main class="m-auto flex min-h-dvh w-3xl flex-col gap-6 pt-20" style:--event-color={eventColor}>
 	{#if loading}
 		<p class="font-mono text-gray-400" role="status">Loading…</p>
 	{:else if loadError}
@@ -209,7 +242,7 @@
 <dialog
 	bind:this={dialog}
 	class="m-auto w-full max-w-lg border-4 border-double border-(--event-color) bg-black p-0 font-mono text-gray-400 backdrop:bg-black/70"
-	style:--event-color="var(--color-green-500)"
+	style:--event-color={eventColor}
 	onclick={(e) => e.target === dialog && !checkingIn && dialog.close()}
 	oncancel={(e) => checkingIn && e.preventDefault()}
 >
