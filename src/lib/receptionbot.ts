@@ -36,35 +36,6 @@ export interface SlackUser {
 	image: string;
 }
 
-/** Timestamps are UTC ISO 8601 strings, e.g. `2026-11-14T18:30:00Z`. */
-export interface ReceptionEvent {
-	id: number;
-	name: string;
-	starts_at: string;
-	/** Slack user ID of the event's point of contact. */
-	contact: string;
-	is_public: boolean;
-	/** `#rrggbb`, lowercase. */
-	primary_color: string | null;
-	/** Base64-encoded image bytes; render with a `data:` URL. */
-	icon: string | null;
-	created_at: string;
-	modified_at: string;
-}
-
-export interface EventGuest {
-	id: number;
-	event_id: number;
-	name: string;
-	email: string | null;
-	/** Event-specific details, e.g. t-shirt size or dietary restrictions. */
-	extra: Record<string, unknown> | null;
-	/** Null until the guest checks in. */
-	checked_in_at: string | null;
-	created_at: string;
-	modified_at: string;
-}
-
 async function receptionbot(): Promise<GenericComponentClient> {
 	return new GenericComponentClient(await getMachine(), RESOURCE_NAME);
 }
@@ -87,21 +58,10 @@ async function lumaClient(): Promise<GenericServiceClient> {
 }
 
 /**
- * List all the events stored in the database.
- */
-export async function listEvents(): Promise<ReceptionEvent[]> {
-	const client = await receptionbot();
-	const result = (await client.doCommand({ command: 'list_events' })) as {
-		events?: ReceptionEvent[];
-	};
-	return result.events ?? [];
-}
-
-/**
  * Lists events from Luma via the luma service. `params` are sent as top-level keys alongside
  * `command`, using the same snake_case names as the Luma API (`after`, `before`, ...).
  */
-export async function listEventsNew(params: ListEventsParams = {}): Promise<LumaEvent[]> {
+export async function listEvents(params: ListEventsParams = {}): Promise<LumaEvent[]> {
 	const client = await lumaClient();
 	const result = (await client.doCommand({ command: 'list_events', params })) as {
 		events?: LumaEvent[];
@@ -110,18 +70,18 @@ export async function listEventsNew(params: ListEventsParams = {}): Promise<Luma
 }
 
 /** Lists Luma events starting today, midnight to midnight in the browser's timezone. */
-export async function listTodaysEventsNew(): Promise<LumaEvent[]> {
+export async function listTodaysEvents(): Promise<LumaEvent[]> {
 	const timeZone = Temporal.Now.timeZoneId();
 	// Midnight today in the browser's timezone; ZonedDateTime handles DST, so `tomorrow` is midnight too.
 	const today = Temporal.Now.plainDateISO(timeZone).toZonedDateTime(timeZone);
 	const tomorrow = today.add({ days: 1 });
-	return await listEventsNew({
+	return await listEvents({
 		after: today.toInstant().toString(),
 		before: tomorrow.toInstant().toString()
 	});
 }
 
-export async function getEventNew(eventId: string): Promise<LumaEvent> {
+export async function getEvent(eventId: string): Promise<LumaEvent> {
 	const client = await lumaClient();
 	const result = (await client.doCommand({ command: 'get_event', event_id: eventId })) as {
 		event: LumaEvent;
